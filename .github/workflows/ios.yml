@@ -13,12 +13,17 @@ on:
       build_number:
         description: "Build number (must be higher than the last one in TestFlight)"
         required: true
+      runner:
+        description: "GitHub's Mac to build on (macos-26 when xcode-27 has none free)"
+        type: choice
+        options: [xcode-27, macos-26]
+        default: xcode-27
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-build
+  group: ios-build-${{ inputs.runner }}
   cancel-in-progress: false
 
 defaults:
@@ -28,7 +33,7 @@ defaults:
 
 jobs:
   ios:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
