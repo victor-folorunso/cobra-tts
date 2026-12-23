@@ -1,0 +1,138 @@
+import { router } from 'expo-router';
+import { useEffect, useRef } from 'react';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Backdrop } from '@/components/backdrop';
+import { Glass } from '@/components/glass';
+import { Button, Icon, tap, Txt } from '@/components/ui';
+import { VoiceStatusLine, voiceStatusText } from '@/components/voice-status';
+import { BottomInset, C, Font, MaxWidth, Radius, Space } from '@/constants/theme';
+import { estimateMinutes } from '@/lib/text';
+import { usePlayer } from '@/state/player';
+
+const SPEEDS = [0.75, 1, 1.25, 1.5, 2, 2.5, 3];
+
+export default function Listen() {
+  const insets = useSafeAreaInsets();
+  const { current, sentences, index, playing, toggle, seek, skip, settings, setRate, voiceStatus, voiceError, dismissVoiceError } = usePlayer();
+  const waitingText = voiceStatusText(voiceStatus, playing);
+  const list = useRef<FlatList<string>>(null);
+
+  useEffect(() => {
+    if (sentences.length && index < sentences.length) {
+      list.current?.scrollToIndex({ index, viewPosition: 0.3, animated: true });
+    }
+  }, [index, sentences.length]);
+
+  if (!current) {
+    return (
+      <View style={[styles.fill, styles.empty, { paddingTop: insets.top }]}>
+        <Backdrop />
+        <Icon name="waveform" web="play" size={44} color={C.accent} />
+        <Txt kind="title">Nothing playing</Txt>
+        <Txt kind="dim" style={{ textAlign: 'center', maxWidth: 280 }}>
+          Pick a document from your Library and Cobra will read it to you.
+        </Txt>
+        <Button label="Go to Library" onPress={() => router.navigate('/')} />
+      </View>
+    );
+  }
+
+  const remaining = sentences.slice(index).join(' ').length;
+  const nextSpeed = SPEEDS[(SPEEDS.indexOf(settings.rate) + 1) % SPEEDS.length] ?? 1;
+
+  return (
+    <View style={styles.fill}>
+      <Backdrop />
+      <FlatList
+        ref={list}
+        data={sentences}
+        keyExtractor={(_, i) => String(i)}
+        contentContainerStyle={[styles.column, { paddingTop: insets.top + Space.l, paddingBottom: BottomInset + 140 + insets.bottom }]}
+        onScrollToIndexFailed={(e) => setTimeout(() => list.current?.scrollToIndex({ index: e.index, animated: false }), 120)}
+        ListHeaderComponent={
+          <View style={{ gap: 4, marginBottom: Space.l }}>
+            <Txt kind="label" style={{ color: C.accent }}>
+              Now reading
+            </Txt>
+            <Txt kind="hero" style={{ fontSize: 28 }} numberOfLines={2}>
+              {current.title}
+            </Txt>
+            <Txt kind="dim">
+              {estimateMinutes(remaining, settings.rate)} min left · sentence {index + 1} of {sentences.length}
+            </Txt>
+            {voiceError ? (
+              <Glass radius={Radius.m} style={styles.errorCard}>
+                <Txt>{voiceError}</Txt>
+                <Button label="Dismiss" variant="ghost" onPress={dismissVoiceError} />
+              </Glass>
+            ) : null}
+          </View>
+        }
+        extraData={waitingText}
+        renderItem={({ item, index: i }) => {
+          const active = i === index;
+          const waiting = active && !!waitingText;
+          return (
+            <Pressable
+              onPress={() => {
+                tap();
+                seek(i);
+              }}
+              style={[styles.sentence, active && styles.sentenceActive]}>
+              <Txt style={[styles.reading, { color: active ? C.text : i < index ? C.textFaint : C.textDim }, waiting && styles.readingWaiting]}>{item}</Txt>
+            </Pressable>
+          );
+        }}
+      />
+
+      <View pointerEvents="box-none" style={[styles.controlsDock, { bottom: insets.bottom + 96 }]}>
+        {waitingText ? (
+          <Glass radius={Radius.m} strong style={styles.status}>
+            <VoiceStatusLine status={voiceStatus} playing={playing} detail />
+          </Glass>
+        ) : null}
+        <Glass radius={Radius.l} strong style={styles.controls}>
+          <Pressable onPress={() => setRate(nextSpeed)} style={styles.speed} hitSlop={8}>
+            <Txt style={{ fontWeight: '800', color: C.accent }}>{settings.rate}×</Txt>
+          </Pressable>
+          <Pressable onPress={() => skip(-1)} hitSlop={10} style={styles.ctrl}>
+            <Icon name="backward.fill" web="back" size={22} />
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              tap();
+              toggle();
+            }}
+            style={styles.playBig}>
+            <Icon name={playing ? 'pause.fill' : 'play.fill'} web={playing ? 'pause' : 'play'} size={28} color={C.accentInk} />
+          </Pressable>
+          <Pressable onPress={() => skip(1)} hitSlop={10} style={styles.ctrl}>
+            <Icon name="forward.fill" web="forward" size={22} />
+          </Pressable>
+          <Pressable onPress={() => router.navigate('/voices')} style={styles.speed} hitSlop={8}>
+            <Icon name="person.wave.2.fill" web="sparkle" size={20} color={C.textDim} />
+          </Pressable>
+        </Glass>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1, backgroundColor: C.bg },
+  empty: { alignItems: 'center', justifyContent: 'center', gap: Space.m, padding: Space.xl },
+  column: { paddingHorizontal: Space.l, width: '100%', maxWidth: MaxWidth, alignSelf: 'center' },
+  sentence: { paddingVertical: 6, paddingHorizontal: Space.s, borderRadius: Radius.s, marginHorizontal: -Space.s },
+  sentenceActive: { backgroundColor: 'rgba(61,242,176,0.10)' },
+  readingWaiting: { opacity: 0.55 },
+  errorCard: { padding: Space.m, gap: Space.s, marginTop: Space.s },
+  status: { paddingVertical: Space.s, paddingHorizontal: Space.m, marginBottom: Space.s, width: '92%', maxWidth: 440 },
+  reading: { fontSize: 21, lineHeight: 31, fontFamily: Font.serif },
+  controlsDock: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.s, padding: Space.s, width: '92%', maxWidth: 440 },
+  ctrl: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  speed: { width: 52, height: 48, alignItems: 'center', justifyContent: 'center' },
+  playBig: { width: 64, height: 64, borderRadius: 32, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
+});

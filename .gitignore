@@ -1,0 +1,15 @@
+# local tool settings
+.claude/
+# never commit secrets
+*.p8
+*.p12
+*.pem
+*.keystore
+*.mobileprovision
+credentials.json
+.env
+.env.*
+node_modules/
+# private planning notes, kept on the owner's PC only
+reports/
+research_notes/

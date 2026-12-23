@@ -1,0 +1,56 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Directory, File, Paths } from 'expo-file-system';
+import { Platform } from 'react-native';
+
+export type DocKind = 'text' | 'markdown' | 'html' | 'epub' | 'pasted' | 'sample';
+
+export type Doc = {
+  id: string;
+  title: string;
+  kind: DocKind;
+  addedAt: number;
+  chars: number;
+  /** index of the sentence to resume from */
+  position: number;
+  sentences: number;
+};
+
+const INDEX_KEY = 'cobra.library.v1';
+const web = Platform.OS === 'web';
+
+function docsDir() {
+  const dir = new Directory(Paths.document, 'docs');
+  if (!dir.exists) dir.create({ intermediates: true });
+  return dir;
+}
+
+export async function loadLibrary(): Promise<Doc[]> {
+  const raw = await AsyncStorage.getItem(INDEX_KEY);
+  return raw ? (JSON.parse(raw) as Doc[]) : [];
+}
+
+export async function saveLibrary(docs: Doc[]) {
+  await AsyncStorage.setItem(INDEX_KEY, JSON.stringify(docs));
+}
+
+/** Book text lives in files on the phone (AsyncStorage only on web previews). */
+export async function writeDocText(id: string, text: string) {
+  if (web) return AsyncStorage.setItem(`cobra.doc.${id}`, text);
+  new File(docsDir(), `${id}.txt`).write(text);
+}
+
+export async function readDocText(id: string): Promise<string> {
+  if (web) return (await AsyncStorage.getItem(`cobra.doc.${id}`)) ?? '';
+  const f = new File(docsDir(), `${id}.txt`);
+  return f.exists ? f.text() : '';
+}
+
+export async function deleteDocText(id: string) {
+  if (web) return AsyncStorage.removeItem(`cobra.doc.${id}`);
+  const f = new File(docsDir(), `${id}.txt`);
+  if (f.exists) f.delete();
+}
+
+export function newId() {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}

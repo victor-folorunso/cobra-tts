@@ -1,0 +1,153 @@
+name: iPhone build
+
+# Builds Cobra for iPhone on GitHub's Mac and keeps the signed .ipa as an artifact.
+# Uploading to TestFlight happens elsewhere, so no App Store Connect key is stored here.
+#
+# Only people with write access can start it (Actions > iPhone build > Run workflow).
+# It never runs for pull requests, so forks cannot reach the signing secrets:
+#   APPLE_TEAM_ID, IOS_DIST_P12 (base64), IOS_DIST_P12_PASSWORD, IOS_PROFILE (base64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "Build number (must be higher than the last one in TestFlight)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+    working-directory: mobile
+
+jobs:
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Use the image's default Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -version
+
+      - run: npm ci
+
+      - name: Set the build number and generate the Xcode project
+        env:
+          BUILD: ${{ inputs.build_number }}
+        run: |
+          [[ "$BUILD" =~ ^[0-9]+$ ]] || { echo "Build number must be a whole number"; exit 1; }
+          node -e 'const f=require("fs");const a=JSON.parse(f.readFileSync("app.json"));a.expo.ios.buildNumber=process.env.BUILD;f.writeFileSync("app.json",JSON.stringify(a,null,2))'
+          npx expo prebuild --platform ios --no-install
+          cd ios && pod install
+
+      - name: Install the certificate and profile
+        env:
+          P12: ${{ secrets.IOS_DIST_P12 }}
+          P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+          PROFILE: ${{ secrets.IOS_PROFILE }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(uuidgen)
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 7200 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/dist.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/dist.p12"
+          DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$DIR"
+          printf '%s' "$PROFILE" | base64 --decode > "$DIR/cobra.mobileprovision"
+          security cms -D -i "$DIR/cobra.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          echo "PROFILE_NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist")" >> "$GITHUB_ENV"
+          security find-identity -v -p codesigning "$KEYCHAIN" | grep -c "Apple Distribution"
+
+      - name: Archive
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # Sign only the app itself: pods and Swift packages do not take a profile.
+          cat > "$RUNNER_TEMP/sign.rb" <<'RUBY'
+          require 'xcodeproj'
+          project = Xcodeproj::Project.open(Dir['ios/*.xcodeproj'].first)
+          project.targets.select { |t| t.product_type == 'com.apple.product-type.application' }.each do |t|
+            t.build_configurations.each do |c|
+              c.build_settings.merge!(
+                'CODE_SIGN_STYLE' => 'Manual',
+                'DEVELOPMENT_TEAM' => ENV['TEAM_ID'],
+                'CODE_SIGN_IDENTITY' => 'Apple Distribution',
+                'CODE_SIGN_IDENTITY[sdk=iphoneos*]' => 'Apple Distribution',
+                'PROVISIONING_PROFILE_SPECIFIER' => ENV['PROFILE_NAME']
+              )
+            end
+          end
+          project.save
+          RUBY
+          gem list -i xcodeproj > /dev/null || gem install --user-install xcodeproj
+          ruby "$RUNNER_TEMP/sign.rb"
+          workspace=$(ls -d ios/*.xcworkspace | head -1)
+          mkdir -p build
+          set +e
+          xcodebuild -workspace "$workspace" -scheme "$(basename "$workspace" .xcworkspace)" \
+            -configuration Release -destination "generic/platform=iOS" \
+            -archivePath build/Cobra.xcarchive \
+            -skipPackagePluginValidation -skipMacroValidation \
+            archive > build/archive.log 2>&1
+          status=$?
+          grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" build/archive.log | sort -u | head -40
+          [ $status -eq 0 ] || tail -60 build/archive.log
+          exit $status
+
+      - name: Export the .ipa
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          cat > build/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key><dict>
+              <key>com.wonderperk.cobratts</key><string>$PROFILE_NAME</string>
+            </dict>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/Cobra.xcarchive \
+            -exportOptionsPlist build/ExportOptions.plist -exportPath build/out | tail -20
+          ls -la build/out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cobra-ipa
+          path: mobile/build/out/*.ipa
+          retention-days: 3
+
+      - name: Remove the signing files
+        if: always()
+        run: |
+          rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/cobra.mobileprovision" "$RUNNER_TEMP/dist.p12" "$RUNNER_TEMP/profile.plist"
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true

@@ -1,0 +1,8 @@
+{
+  "name": "cobra-voice",
+  "version": "0.1.0",
+  "description": "On-device Qwen3-TTS voice for Cobra TTS (MLX, iOS)",
+  "main": "index.ts",
+  "license": "Apache-2.0",
+  "private": true
+}

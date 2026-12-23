@@ -1,0 +1,368 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { router } from 'expo-router';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+import {
+  deleteDocText,
+  loadLibrary,
+  newId,
+  readDocText,
+  saveLibrary,
+  writeDocText,
+  type Doc,
+  type DocKind,
+} from '@/lib/library';
+import { errorText, log } from '@/lib/log';
+import { MODEL, deleteRetiredModels, isDownloaded } from '@/lib/models';
+import { createNeuralEngine } from '@/lib/neural';
+import { silentEngine, type SpeechEngine, type VoiceStatus } from '@/lib/speech';
+import { cleanText, splitParagraphs, splitSentences } from '@/lib/text';
+import { SAMPLE_TEXT, SAMPLE_TITLE, SAMPLE_VERSION } from '@/lib/sample';
+
+/** Cobra has one model and one voice, so the reading speed is the only setting. */
+export type Settings = {
+  rate: number;
+};
+const DEFAULT_SETTINGS: Settings = { rate: 1 };
+
+/** Sentences are prepared through the end of the paragraph after next (at least 3, at most 20). */
+const AHEAD_PARAGRAPHS = 2;
+const AHEAD_MIN = 3;
+const AHEAD_MAX = 20;
+const SETTINGS_KEY = 'cobra.settings.v1';
+const SAMPLE_VERSION_KEY = 'cobra.sample.version';
+
+type PlayerState = {
+  docs: Doc[];
+  current: Doc | null;
+  sentences: string[];
+  index: number;
+  playing: boolean;
+  settings: Settings;
+  engine: SpeechEngine;
+  addDoc: (title: string, kind: DocKind, raw: string) => Promise<Doc>;
+  removeDoc: (id: string) => Promise<void>;
+  open: (doc: Doc, autoplay?: boolean) => Promise<void>;
+  toggle: () => void;
+  pause: () => void;
+  seek: (index: number) => void;
+  skip: (delta: number) => void;
+  setRate: (rate: number) => void;
+  updateSettings: (patch: Partial<Settings>) => void;
+  /** true once we know whether a Cobra voice is installed */
+  voiceChecked: boolean;
+  /** a Cobra voice is downloaded and selected */
+  voiceReady: boolean;
+  /** re-check installed voices (after a download or delete) */
+  refreshVoice: () => Promise<boolean>;
+  /** loading the model / preparing the sentence / speaking */
+  voiceStatus: VoiceStatus;
+  /** why reading stopped last time, if it stopped on an error */
+  voiceError: string | null;
+  dismissVoiceError: () => void;
+  /** Settings > Reset: stop, drop queued and saved audio, unload the voice. Library and download stay. */
+  resetVoice: () => Promise<void>;
+};
+
+const Ctx = createContext<PlayerState | null>(null);
+
+export function PlayerProvider({ children }: { children: ReactNode }) {
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const [current, setCurrent] = useState<Doc | null>(null);
+  const [sentences, setSentences] = useState<string[]>([]);
+  const [index, setIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [voiceChecked, setVoiceChecked] = useState(false);
+  const [voiceReady, setVoiceReady] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>('idle');
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const engine = useMemo<SpeechEngine & { prepare?: (t: string[]) => void }>(
+    () => (voiceReady ? createNeuralEngine() : silentEngine),
+    [voiceReady],
+  );
+
+  // refs so the "sentence finished" callback always sees the latest state
+  const live = useRef({ sentences, index, playing, settings, current, docs, paragraphs: [] as number[] });
+  const engineRef = useRef(engine);
+  const speakFromRef = useRef<(i: number) => void>(() => {});
+  useLayoutEffect(() => {
+    live.current = { ...live.current, sentences, index, playing, settings, current, docs };
+    engineRef.current = engine;
+  });
+  const token = useRef(0);
+
+  useEffect(() => {
+    if (!engine.onStatus) return;
+    return engine.onStatus(setVoiceStatus);
+  }, [engine]);
+
+  /** Is Cobra's voice downloaded? */
+  const checkVoice = useCallback(async () => {
+    try {
+      const ok = await isDownloaded(MODEL);
+      setVoiceReady(ok);
+      return ok;
+    } catch {
+      setVoiceReady(false);
+      return false;
+    } finally {
+      setVoiceChecked(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    deleteRetiredModels().catch((e) => log(`could not delete an old model: ${errorText(e)}`));
+    (async () => {
+      let list = await loadLibrary();
+      if (list.length === 0) {
+        const id = newId();
+        const text = cleanText(SAMPLE_TEXT);
+        await writeDocText(id, text);
+        list = [
+          {
+            id,
+            title: SAMPLE_TITLE,
+            kind: 'sample',
+            addedAt: Date.now(),
+            chars: text.length,
+            position: 0,
+            sentences: splitSentences(text).length,
+          },
+        ];
+        await saveLibrary(list);
+      }
+      // Older builds' welcome text mentioned the phone's own voices: refresh it once.
+      const sampleVer = Number((await AsyncStorage.getItem(SAMPLE_VERSION_KEY)) ?? '1');
+      if (sampleVer < SAMPLE_VERSION) {
+        const text = cleanText(SAMPLE_TEXT);
+        const n = splitSentences(text).length;
+        for (const d of list.filter((x) => x.kind === 'sample')) await writeDocText(d.id, text);
+        list = list.map((d) => (d.kind === 'sample' ? { ...d, chars: text.length, sentences: n, position: 0 } : d));
+        await saveLibrary(list);
+        await AsyncStorage.setItem(SAMPLE_VERSION_KEY, String(SAMPLE_VERSION));
+      }
+      setDocs(list);
+      const s = await AsyncStorage.getItem(SETTINGS_KEY);
+      const saved: Settings = s ? { ...DEFAULT_SETTINGS, ...pick(JSON.parse(s)) } : DEFAULT_SETTINGS;
+      setSettings(saved);
+      live.current.settings = saved;
+      await checkVoice();
+    })().catch((e) => console.error('[cobra] library init failed', e));
+  }, [checkVoice]);
+
+  const persistPosition = useCallback(async (docId: string, position: number) => {
+    const next = live.current.docs.map((d) => (d.id === docId ? { ...d, position } : d));
+    setDocs(next);
+    await saveLibrary(next);
+  }, []);
+
+  const speakFrom = useCallback(
+    (i: number) => {
+      const { sentences: list, settings: st, current: doc } = live.current;
+      if (!doc || i >= list.length) {
+        setPlaying(false);
+        if (doc) persistPosition(doc.id, 0);
+        return;
+      }
+      const my = ++token.current;
+      setIndex(i);
+      const eng = engineRef.current;
+      eng.prepare?.(aheadOf(i, list, live.current.paragraphs));
+      log(`sentence ${i + 1}/${list.length} (paragraph ${(live.current.paragraphs[i] ?? 0) + 1})`);
+      eng.speak(list[i], {
+        rate: st.rate,
+        onDone: () => {
+          if (my !== token.current || !live.current.playing) return;
+          speakFromRef.current(i + 1);
+        },
+        onError: (e) => {
+          if (my !== token.current) return;
+          log(`reading stopped at sentence ${i + 1}: ${errorText(e)}`);
+          setPlaying(false);
+          live.current.playing = false;
+          setVoiceError(describeVoiceError(e));
+        },
+      });
+      if (i % 5 === 0) persistPosition(doc.id, i);
+    },
+    [persistPosition],
+  );
+
+  useLayoutEffect(() => {
+    speakFromRef.current = speakFrom;
+  }, [speakFrom]);
+
+  const stopSpeech = useCallback(() => {
+    token.current++;
+    engineRef.current.stop();
+  }, []);
+
+  const pause = useCallback(() => {
+    log('pause');
+    stopSpeech();
+    setPlaying(false);
+    const { current: doc, index: i } = live.current;
+    if (doc) persistPosition(doc.id, i);
+  }, [stopSpeech, persistPosition]);
+
+  const play = useCallback(() => {
+    if (!engineRef.current || engineRef.current === silentEngine) {
+      // No Cobra voice yet: never fall back to a robotic phone voice. Meet the narrator first.
+      setPlaying(false);
+      router.push('/setup');
+      return;
+    }
+    setVoiceError(null);
+    log(`play from sentence ${live.current.index + 1} of "${live.current.current?.title ?? '?'}"`);
+    setPlaying(true);
+    live.current.playing = true;
+    speakFrom(live.current.index);
+  }, [speakFrom]);
+
+  const seek = useCallback(
+    (i: number) => {
+      const clamped = Math.max(0, Math.min(i, live.current.sentences.length - 1));
+      log(`jump to sentence ${clamped + 1}`);
+      stopSpeech();
+      setIndex(clamped);
+      live.current.index = clamped;
+      if (live.current.playing) speakFrom(clamped);
+    },
+    [stopSpeech, speakFrom],
+  );
+
+  const value = useMemo<PlayerState>(
+    () => ({
+      docs,
+      current,
+      sentences,
+      index,
+      playing,
+      settings,
+      engine,
+      async addDoc(title, kind, raw) {
+        const text = cleanText(raw);
+        if (!text) throw new Error('That file has no readable text.');
+        const doc: Doc = {
+          id: newId(),
+          title: title.trim() || 'Untitled',
+          kind,
+          addedAt: Date.now(),
+          chars: text.length,
+          position: 0,
+          sentences: splitSentences(text).length,
+        };
+        await writeDocText(doc.id, text);
+        const next = [doc, ...live.current.docs];
+        setDocs(next);
+        await saveLibrary(next);
+        return doc;
+      },
+      async removeDoc(id) {
+        if (live.current.current?.id === id) {
+          stopSpeech();
+          setPlaying(false);
+          setCurrent(null);
+          setSentences([]);
+        }
+        const next = live.current.docs.filter((d) => d.id !== id);
+        setDocs(next);
+        await saveLibrary(next);
+        await deleteDocText(id);
+      },
+      async open(doc, autoplay = true) {
+        stopSpeech();
+        const text = await readDocText(doc.id);
+        const { sentences: list, paragraph } = splitParagraphs(text);
+        const start = Math.min(doc.position, Math.max(0, list.length - 1));
+        log(`open "${doc.title}" · ${list.length} sentences in ${(paragraph[paragraph.length - 1] ?? 0) + 1} paragraphs · at ${start + 1}`);
+        setCurrent(doc);
+        setSentences(list);
+        setIndex(start);
+        live.current = { ...live.current, current: doc, sentences: list, index: start, paragraphs: paragraph };
+        engineRef.current.setNowPlaying?.(doc.title);
+        if (autoplay) play();
+        else setPlaying(false);
+      },
+      toggle() {
+        if (!live.current.current) return;
+        if (live.current.playing) pause();
+        else play();
+      },
+      pause,
+      seek,
+      skip(delta) {
+        seek(live.current.index + delta);
+      },
+      setRate(rate) {
+        const next = { ...live.current.settings, rate };
+        setSettings(next);
+        AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+        if (live.current.playing) {
+          live.current.settings = next;
+          stopSpeech();
+          speakFrom(live.current.index);
+        }
+      },
+      updateSettings(patch) {
+        if (live.current.playing) pause();
+        log(`settings ${JSON.stringify(patch)}`);
+        const next = { ...live.current.settings, ...patch };
+        setSettings(next);
+        AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+        live.current.settings = next;
+      },
+      voiceChecked,
+      voiceReady,
+      refreshVoice: checkVoice,
+      voiceStatus,
+      voiceError,
+      dismissVoiceError: () => setVoiceError(null),
+      async resetVoice() {
+        stopSpeech();
+        setPlaying(false);
+        live.current.playing = false;
+        setVoiceError(null);
+        await engineRef.current.reset?.();
+        log('reset finished');
+      },
+    }),
+    [docs, current, sentences, index, playing, settings, engine, stopSpeech, pause, play, speakFrom, seek, voiceChecked, voiceReady, checkVoice, voiceStatus, voiceError],
+  );
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/** The sentences to prepare after sentence i: the rest of its paragraph and the next two. */
+function aheadOf(i: number, list: string[], paragraphs: number[]) {
+  const last = (paragraphs[i] ?? 0) + AHEAD_PARAGRAPHS;
+  const out: string[] = [];
+  for (let j = i + 1; j < list.length && out.length < AHEAD_MAX; j++) {
+    if ((paragraphs[j] ?? 0) > last && out.length >= AHEAD_MIN) break;
+    out.push(list[j]);
+  }
+  return out;
+}
+
+function describeVoiceError(e: unknown): string {
+  const err = e as { code?: string; message?: string } | null;
+  if (err?.code === 'E_MEMORY') {
+    return 'Cobra paused: this phone ran low on memory on this sentence, so Cobra stopped before iOS could close the app. Tap play to try again.';
+  }
+  const detail = err?.message ? ` (${err.message})` : '';
+  return `Cobra couldn't read this sentence${detail}. Tap play to try again.`;
+}
+
+/** Keep only today's settings fields (older builds saved phone-voice choices). */
+function pick(o: Partial<Settings> & Record<string, unknown>): Partial<Settings> {
+  const out: Partial<Settings> = {};
+  if (typeof o.rate === 'number') out.rate = o.rate;
+  return out;
+}
+
+export function usePlayer() {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('usePlayer outside PlayerProvider');
+  return v;
+}

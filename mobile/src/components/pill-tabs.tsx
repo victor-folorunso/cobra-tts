@@ -1,0 +1,66 @@
+import { Tabs, TabList, TabSlot, TabTrigger, type TabTriggerSlotProps } from 'expo-router/ui';
+import type { ComponentProps } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Glass } from '@/components/glass';
+import { MiniPlayer } from '@/components/mini-player';
+import { Icon, tap, Txt } from '@/components/ui';
+import { C, MaxWidth, Radius, Space } from '@/constants/theme';
+
+const TABS = [
+  { name: 'index', href: '/', label: 'Library', sf: 'books.vertical.fill', web: 'doc' },
+  { name: 'listen', href: '/listen', label: 'Listen', sf: 'waveform', web: 'play' },
+  { name: 'voices', href: '/voices', label: 'Voices', sf: 'person.wave.2.fill', web: 'sparkle' },
+  { name: 'settings', href: '/settings', label: 'Settings', sf: 'gearshape.fill', web: 'check' },
+] as const;
+
+/** Floating glass pill nav for Android and web (iOS uses the system's Liquid Glass bar). */
+export default function PillTabs() {
+  const insets = useSafeAreaInsets();
+  return (
+    <Tabs>
+      <TabSlot style={{ flex: 1 }} />
+      <View pointerEvents="box-none" style={[styles.dock, { paddingBottom: insets.bottom + Space.m }]}>
+        <MiniPlayer />
+        <TabList asChild>
+          <Glass radius={Radius.pill} strong style={styles.pill}>
+            {TABS.map((t) => (
+              <TabTrigger key={t.name} name={t.name} href={t.href} asChild>
+                <PillButton sf={t.sf} web={t.web}>
+                  {t.label}
+                </PillButton>
+              </TabTrigger>
+            ))}
+          </Glass>
+        </TabList>
+      </View>
+    </Tabs>
+  );
+}
+
+type PillButtonProps = Omit<TabTriggerSlotProps, 'ref'> &
+  Pick<ComponentProps<typeof Pressable>, 'ref'> & { sf: string; web: string };
+
+function PillButton({ children, isFocused, sf, web, onPress, ...props }: PillButtonProps) {
+  const color = isFocused ? C.accent : C.textDim;
+  return (
+    <Pressable
+      {...props}
+      onPress={(e) => {
+        tap();
+        onPress?.(e);
+      }}
+      style={({ pressed }) => [styles.tab, isFocused && styles.tabActive, pressed && { opacity: 0.7 }]}>
+      <Icon name={sf} web={web} size={19} color={color} />
+      <Txt style={{ color, fontSize: 11, fontWeight: '700' }}>{children}</Txt>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  dock: { position: 'absolute', left: 0, right: 0, bottom: 0, gap: Space.s, alignItems: 'stretch', maxWidth: MaxWidth, width: '100%', alignSelf: 'center' },
+  pill: { flexDirection: 'row', marginHorizontal: Space.xl, padding: 6, justifyContent: 'space-between' },
+  tab: { flex: 1, alignItems: 'center', gap: 2, paddingVertical: 7, borderRadius: Radius.pill },
+  tabActive: { backgroundColor: 'rgba(61,242,176,0.12)' },
+});
