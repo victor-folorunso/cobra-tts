@@ -95,7 +95,8 @@
       ],
       "expo-asset",
       "expo-iap",
-      "./plugins/with-separate-iap-pod"
+      "./plugins/with-separate-iap-pod",
+      "expo-widgets"
     ],
     "experiments": {
       "typedRoutes": true,
