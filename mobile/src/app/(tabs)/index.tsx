@@ -5,6 +5,7 @@ import { Alert, Platform, Pressable, StyleSheet, TextInput, View } from 'react-n
 import { Glass } from '@/components/glass';
 import { Button, Icon, Screen, tap, Txt } from '@/components/ui';
 import { C, Radius, Space } from '@/constants/theme';
+import { useAudiobooks } from '@/lib/audiobook';
 import { pickAndImport } from '@/lib/importers';
 import { currentDownload, subscribeDownload, type DownloadState } from '@/lib/models';
 import type { Doc } from '@/lib/library';
@@ -18,6 +19,7 @@ function notify(title: string, message: string) {
 
 export default function Library() {
   const { docs, addDoc, open, removeDoc, current, settings, voiceReady, voiceChecked } = usePlayer();
+  const audiobooks = useAudiobooks();
   const [dl, setDl] = useState<DownloadState>(currentDownload());
   useEffect(() => subscribeDownload(setDl), []);
   const [pasting, setPasting] = useState(false);
@@ -56,7 +58,7 @@ export default function Library() {
       if (window.confirm(`Remove "${doc.title}"?`)) go();
       return;
     }
-    Alert.alert('Remove from library?', doc.title, [
+    Alert.alert('Remove from library?', audiobooks[doc.id] ? `${doc.title}\n\nIts audiobook is deleted too.` : doc.title, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Remove', style: 'destructive', onPress: go },
     ]);
@@ -112,6 +114,7 @@ export default function Library() {
       <Txt kind="label">Your documents</Txt>
       {docs.map((doc) => {
         const active = current?.id === doc.id;
+        const book = audiobooks[doc.id];
         const pct = doc.sentences ? Math.round((doc.position / doc.sentences) * 100) : 0;
         return (
           <Pressable
@@ -139,6 +142,7 @@ export default function Library() {
                   </Txt>
                   <Txt kind="dim" style={{ fontSize: 12 }}>
                     {kindLabel(doc.kind)} · {estimateMinutes(doc.chars, settings.rate)} min{pct > 0 ? ` · ${pct}% read` : ''}
+                    {book ? ` · ${book.state === 'ready' ? 'audiobook ready' : `audiobook ${Math.floor((book.done / Math.max(1, book.total)) * 100)}%`}` : ''}
                   </Txt>
                 </View>
                 <Icon name={active ? 'waveform' : 'play.circle.fill'} web="play" size={26} color={C.accent} />

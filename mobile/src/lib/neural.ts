@@ -46,6 +46,8 @@ function createNeuralEngine() {
   const jobs = new Map<string, Job>();
   let urgent: string | null = null;
   let wanted: string[] = [];
+  /** The sentence an audiobook waits for. It only gets the time that reading leaves over. */
+  let quiet: Job | null = null;
   let running = false;
 
   let player: AudioPlayer | null = null;
@@ -74,11 +76,11 @@ function createNeuralEngine() {
 
   const isLoaded = () => !!CobraVoice?.isLoaded(modelDir(model));
 
-  const key = (text: string) => `${model.id}|${voice}|${VOICE_VERSION}|${text}`;
+  const key = (text: string, m = model, v = voice) => `${m.id}|${v}|${VOICE_VERSION}|${text}`;
   const short = (text: string) => JSON.stringify(text.length > 40 ? `${text.slice(0, 40)}…` : text);
 
-  function job(text: string): Job {
-    const k = key(text);
+  function job(text: string, m = model, v = voice): Job {
+    const k = key(text, m, v);
     const found = jobs.get(k);
     if (found) return found;
     let resolve!: (uri: string) => void;
@@ -88,7 +90,7 @@ function createNeuralEngine() {
       reject = rej;
     });
     promise.catch(() => {}); // a prepared sentence nobody plays must not warn
-    const j: Job = { key: k, model, voice, text, promise, resolve, reject, state: 'queued' };
+    const j: Job = { key: k, model: m, voice: v, text, promise, resolve, reject, state: 'queued' };
     jobs.set(k, j);
     return j;
   }
@@ -110,7 +112,10 @@ function createNeuralEngine() {
   function pump() {
     if (running) return;
     const order = [urgent, ...wanted].filter((t): t is string => t !== null);
-    const next = order.map((t) => jobs.get(key(t))).find((j) => j?.state === 'queued');
+    const ahead = order.map((t) => jobs.get(key(t))).find((j) => j?.state === 'queued');
+    // Two models do not fit in memory: while Cobra reads aloud, an audiobook made with the other one waits.
+    const spare = quiet?.state === 'queued' && (status === 'idle' || quiet.model === model) ? quiet : null;
+    const next = ahead ?? spare;
     if (!next) return;
     running = true;
     next.state = 'running';
@@ -134,7 +139,8 @@ function createNeuralEngine() {
 
   /** Forget finished sentences beyond MAX_DONE (oldest first) and queued ones no longer wanted. */
   function trim() {
-    const keep = new Set([urgent, ...wanted].filter((t): t is string => t !== null).map(key));
+    const keep = new Set([urgent, ...wanted].filter((t): t is string => t !== null).map((t) => key(t)));
+    if (quiet) keep.add(quiet.key);
     for (const [k, j] of jobs) {
       if (j.state === 'queued' && !keep.has(k)) {
         jobs.delete(k);
@@ -214,6 +220,7 @@ function createNeuralEngine() {
     player?.pause();
     trim();
     setStatus('idle');
+    pump();
   }
 
   async function startAudio() {
@@ -250,6 +257,7 @@ function createNeuralEngine() {
       wanted = [];
       for (const j of jobs.values()) if (j.state === 'queued') j.reject(new Error('reset'));
       jobs.clear();
+      quiet = null;
       spoken = null;
       setWord(null);
       player?.pause();
@@ -321,6 +329,17 @@ function createNeuralEngine() {
       setWord(null);
       player?.pause();
       setStatus('idle');
+      pump();
+    },
+    /** Makes one sentence for an audiobook whenever reading leaves time for it. */
+    makeQuietly(m: VoiceModel, v: string, text: string): Promise<string> {
+      quiet = job(text, m, v);
+      pump();
+      return quiet.promise;
+    },
+    dropQuiet() {
+      quiet = null;
+      trim();
     },
   };
 }

@@ -31,6 +31,7 @@ export default function RootLayout() {
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg } }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="setup" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
+          <Stack.Screen name="audiobook" options={{ presentation: 'modal' }} />
         </Stack>
       </PlayerProvider>
     </ThemeProvider>

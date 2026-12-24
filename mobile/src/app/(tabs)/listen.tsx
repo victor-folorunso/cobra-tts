@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Backdrop } from '@/components/backdrop';
+import { BookPages, pagesAvailable, type PageInfo } from '@/components/book-pages';
 import { Glass } from '@/components/glass';
 import { Button, Icon, tap, Txt } from '@/components/ui';
 import { VoiceStatusLine, voiceStatusText } from '@/components/voice-status';
@@ -16,15 +17,17 @@ const SPEEDS = [0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 
 export default function Listen() {
   const insets = useSafeAreaInsets();
-  const { current, sentences, index, playing, toggle, seek, skip, settings, setRate, voiceStatus, voiceError, dismissVoiceError } = usePlayer();
+  const { current, sentences, paragraphs, index, playing, toggle, seek, skip, settings, setRate, setPages, voiceStatus, voiceError, dismissVoiceError } = usePlayer();
   const waitingText = voiceStatusText(voiceStatus, playing);
   const list = useRef<FlatList<string>>(null);
+  const [page, setPage] = useState<PageInfo | null>(null);
+  const [returns, setReturns] = useState(0);
 
   useEffect(() => {
     if (sentences.length && index < sentences.length) {
       list.current?.scrollToIndex({ index, viewPosition: 0.3, animated: true });
     }
-  }, [index, sentences.length]);
+  }, [index, sentences.length, settings.pages]);
 
   if (!current) {
     return (
@@ -43,9 +46,82 @@ export default function Listen() {
   const remaining = sentences.slice(index).join(' ').length;
   const nextSpeed = SPEEDS[(SPEEDS.indexOf(settings.rate) + 1) % SPEEDS.length] ?? 1;
 
+  const inPages = pagesAvailable && settings.pages;
+  const actions = (
+    <View style={styles.actions}>
+      {pagesAvailable ? (
+        <Button
+          label={inPages ? 'Scroll' : 'Turn pages'}
+          icon={inPages ? 'scroll' : 'book'}
+          variant="ghost"
+          style={styles.action}
+          onPress={() => setPages(!inPages)}
+        />
+      ) : null}
+      {pagesAvailable ? (
+        <Button
+          label="Audiobook"
+          icon="square.and.arrow.down"
+          variant="ghost"
+          style={styles.action}
+          onPress={() => router.push({ pathname: '/audiobook', params: { id: current.id } })}
+        />
+      ) : null}
+    </View>
+  );
+  const problem = voiceError ? (
+    <Glass radius={Radius.m} style={styles.errorCard}>
+      <Txt>{voiceError}</Txt>
+      <Button label="Dismiss" variant="ghost" onPress={dismissVoiceError} />
+    </Glass>
+  ) : null;
+
   return (
     <View style={styles.fill}>
       <Backdrop />
+      {inPages ? (
+        <View style={[styles.book, { paddingTop: insets.top + Space.s, paddingBottom: insets.bottom + 96 + 80 + Space.m }]}>
+          {actions}
+          {problem}
+          <BookPages
+            style={styles.pages}
+            bookId={current.id}
+            sentences={sentences}
+            paragraphs={paragraphs}
+            index={index}
+            returns={returns}
+            onPage={setPage}
+            onSentence={(i) => {
+              tap();
+              seek(i);
+            }}
+          />
+          <View style={styles.pageLine}>
+            {page && !page.following ? (
+              <>
+                <Pressable accessibilityRole="button" hitSlop={10} onPress={() => setReturns((n) => n + 1)}>
+                  <Txt style={styles.pageLink}>Back to the voice</Txt>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={10}
+                  onPress={() => {
+                    tap();
+                    seek(page.sentence);
+                    setReturns((n) => n + 1);
+                  }}>
+                  <Txt style={styles.pageLink}>Read from here</Txt>
+                </Pressable>
+              </>
+            ) : (
+              <Txt kind="dim" style={{ fontSize: 12 }}>
+                {page?.pages ? `Page ${page.page} of ${page.pages} · ` : ''}
+                {estimateMinutes(remaining, settings.rate)} min left
+              </Txt>
+            )}
+          </View>
+        </View>
+      ) : (
       <FlatList
         ref={list}
         data={sentences}
@@ -63,12 +139,8 @@ export default function Listen() {
             <Txt kind="dim">
               {estimateMinutes(remaining, settings.rate)} min left · sentence {index + 1} of {sentences.length}
             </Txt>
-            {voiceError ? (
-              <Glass radius={Radius.m} style={styles.errorCard}>
-                <Txt>{voiceError}</Txt>
-                <Button label="Dismiss" variant="ghost" onPress={dismissVoiceError} />
-              </Glass>
-            ) : null}
+            {actions}
+            {problem}
           </View>
         }
         extraData={waitingText}
@@ -89,6 +161,7 @@ export default function Listen() {
           );
         }}
       />
+      )}
 
       <View pointerEvents="box-none" style={[styles.controlsDock, { bottom: insets.bottom + 96 }]}>
         {waitingText ? (
@@ -141,6 +214,12 @@ function SpokenText({ text }: { text: string }) {
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: C.bg },
   empty: { alignItems: 'center', justifyContent: 'center', gap: Space.m, padding: Space.xl },
+  actions: { flexDirection: 'row', gap: Space.s, marginTop: Space.s },
+  action: { paddingVertical: 9, paddingHorizontal: Space.l },
+  book: { flex: 1, paddingHorizontal: Space.m, gap: Space.s, width: '100%', maxWidth: MaxWidth, alignSelf: 'center' },
+  pages: { flex: 1 },
+  pageLine: { flexDirection: 'row', justifyContent: 'center', gap: Space.xl, minHeight: 22 },
+  pageLink: { color: C.accent, fontWeight: '700', fontSize: 13 },
   column: { paddingHorizontal: Space.l, width: '100%', maxWidth: MaxWidth, alignSelf: 'center' },
   sentence: { paddingVertical: 6, paddingHorizontal: Space.s, borderRadius: Radius.s, marginHorizontal: -Space.s },
   sentenceActive: { backgroundColor: 'rgba(61,242,176,0.10)' },

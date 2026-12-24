@@ -20,6 +20,15 @@ type CobraVoiceNative = {
   /** keeps the folder of finished sentences under a size, oldest deleted first */
   trimAudio(folder: string, limitMB: number): Promise<void>;
   synthesize(kind: EngineKind, path: string, voice: string, text: string, outPath: string): Promise<void>;
+  /** iOS keeps Cobra working on an audiobook while other apps are open */
+  beginExport(title: string, done: number, total: number): void;
+  exportProgress(done: number, note: string): void;
+  endExport(success: boolean): void;
+  /** encodes finished sentences (with extra silence after each, in seconds) into one part of an audiobook */
+  encodePart(wavs: string[], gaps: number[], out: string): Promise<void>;
+  /** puts the parts together; returns the length in seconds */
+  joinParts(parts: string[], out: string, title: string): Promise<number>;
+  addListener(event: 'onExportStopped', listener: () => void): { remove(): void };
   /** how long a finished sentence is and where the voice goes quiet in it, in seconds */
   pauses(path: string): Promise<{ seconds: number; pauses: [from: number, to: number][] }>;
 };

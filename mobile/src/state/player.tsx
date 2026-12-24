@@ -13,6 +13,7 @@ import {
   type DocKind,
 } from '@/lib/library';
 import { errorText, log } from '@/lib/log';
+import { deleteAudiobook, loadAudiobooks, pauseAudiobook } from '@/lib/audiobook';
 import { DEFAULT_MODEL, MODELS, deleteRetiredModels, isDownloaded, modelById, voiceOf } from '@/lib/models';
 import { cobraVoice } from '@/lib/neural';
 import { silentEngine, type SpeechEngine, type VoiceStatus } from '@/lib/speech';
@@ -25,8 +26,10 @@ export type Settings = {
   modelId: string;
   /** the voice picked in each model */
   voices: Record<string, string>;
+  /** read by turning pages instead of scrolling */
+  pages: boolean;
 };
-const DEFAULT_SETTINGS: Settings = { rate: 1, modelId: DEFAULT_MODEL.id, voices: {} };
+const DEFAULT_SETTINGS: Settings = { rate: 1, modelId: DEFAULT_MODEL.id, voices: {}, pages: false };
 
 /** Sentences are prepared through the end of the paragraph after next (at least 8, at most 20). */
 const AHEAD_PARAGRAPHS = 2;
@@ -39,6 +42,8 @@ type PlayerState = {
   docs: Doc[];
   current: Doc | null;
   sentences: string[];
+  /** for each sentence, the number of its paragraph */
+  paragraphs: number[];
   index: number;
   playing: boolean;
   settings: Settings;
@@ -51,6 +56,7 @@ type PlayerState = {
   seek: (index: number) => void;
   skip: (delta: number) => void;
   setRate: (rate: number) => void;
+  setPages: (pages: boolean) => void;
   /** Reads with this model and voice from now on (stops reading first). */
   chooseVoice: (modelId: string, voiceId?: string) => void;
   /** true once we know whether a Cobra voice is installed */
@@ -74,6 +80,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [docs, setDocs] = useState<Doc[]>([]);
   const [current, setCurrent] = useState<Doc | null>(null);
   const [sentences, setSentences] = useState<string[]>([]);
+  const [paragraphs, setParagraphs] = useState<number[]>([]);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -164,6 +171,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const saved: Settings = s ? { ...DEFAULT_SETTINGS, ...pick(JSON.parse(s)) } : DEFAULT_SETTINGS;
       setSettings(saved);
       live.current.settings = saved;
+      await loadAudiobooks();
       await checkVoice();
     })().catch((e) => console.error('[cobra] library init failed', e));
   }, [checkVoice]);
@@ -179,6 +187,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const { sentences: list, settings: st, current: doc } = live.current;
       if (!doc || i >= list.length) {
         setPlaying(false);
+        engineRef.current.stop();
         if (doc) persistPosition(doc.id, 0);
         return;
       }
@@ -254,6 +263,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       docs,
       current,
       sentences,
+      paragraphs,
       index,
       playing,
       settings,
@@ -287,6 +297,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         setDocs(next);
         await saveLibrary(next);
         await deleteDocText(id);
+        await deleteAudiobook(id);
       },
       async open(doc, autoplay = true) {
         stopSpeech();
@@ -296,6 +307,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         log(`open "${doc.title}" · ${list.length} sentences in ${(paragraph[paragraph.length - 1] ?? 0) + 1} paragraphs · at ${start + 1}`);
         setCurrent(doc);
         setSentences(list);
+        setParagraphs(paragraph);
         setIndex(start);
         live.current = { ...live.current, current: doc, sentences: list, index: start, paragraphs: paragraph };
         engineRef.current.setNowPlaying?.(doc.title);
@@ -319,6 +331,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           speakFrom(live.current.index);
         }
       },
+      setPages(pages) {
+        saveSettings({ ...live.current.settings, pages });
+      },
       chooseVoice(modelId, voiceId) {
         if (live.current.playing) pause();
         const st = live.current.settings;
@@ -335,6 +350,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       voiceError,
       dismissVoiceError: () => setVoiceError(null),
       async resetVoice() {
+        pauseAudiobook();
         stopSpeech();
         setPlaying(false);
         live.current.playing = false;
@@ -343,7 +359,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         log('reset finished');
       },
     }),
-    [docs, current, sentences, index, playing, settings, engine, stopSpeech, pause, play, speakFrom, seek, voiceChecked, voiceReady, checkVoice, saveSettings, voiceStatus, voiceError],
+    [docs, current, sentences, paragraphs, index, playing, settings, engine, stopSpeech, pause, play, speakFrom, seek, voiceChecked, voiceReady, checkVoice, saveSettings, voiceStatus, voiceError],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -370,6 +386,7 @@ function describeVoiceError(e: unknown): string {
 function pick(o: Partial<Settings> & Record<string, unknown>): Partial<Settings> {
   const out: Partial<Settings> = {};
   if (typeof o.rate === 'number') out.rate = o.rate;
+  if (typeof o.pages === 'boolean') out.pages = o.pages;
   if (typeof o.modelId === 'string') out.modelId = modelById(o.modelId).id;
   if (o.voices && typeof o.voices === 'object') out.voices = o.voices;
   return out;

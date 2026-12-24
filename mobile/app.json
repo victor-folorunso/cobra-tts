@@ -18,7 +18,10 @@
       },
       "infoPlist": {
         "UIFileSharingEnabled": false,
-        "LSSupportsOpeningDocumentsInPlace": false
+        "LSSupportsOpeningDocumentsInPlace": false,
+        "BGTaskSchedulerPermittedIdentifiers": [
+          "com.wonderperk.cobratts.audiobook.*"
+        ]
       },
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [

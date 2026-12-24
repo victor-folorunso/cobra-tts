@@ -9,6 +9,8 @@ public class CobraVoiceModule: Module {
   private var engine: VoiceEngine?
   private let queue = DispatchQueue(label: "app.cobratts.voice", qos: .userInitiated)
 
+  private let keeper = ExportKeeper()
+
   private static let stateLock = NSLock()
   private static var _epoch = 0
   /// Bumped by Settings > Reset: sentences asked for before it are dropped.
@@ -30,6 +32,40 @@ public class CobraVoiceModule: Module {
       // Kokoro's optional GPU path stays off: iOS refuses GPU work to background apps.
       setenv("KOKORO_HYBRID_GENERATOR", "0", 1)
       Self.deleteTestRecords()
+      self.keeper.onStopped = { [weak self] in self?.sendEvent("onExportStopped") }
+    }
+
+    /// iOS or the person ended the background work for an audiobook.
+    Events("onExportStopped")
+
+    /// Asks iOS to keep Cobra working on an audiobook while other apps are open.
+    Function("beginExport") { (title: String, done: Int, total: Int) in
+      self.keeper.begin(title: title, done: done, total: total)
+    }
+
+    Function("exportProgress") { (done: Int, note: String) in
+      self.keeper.progress(done, note: note)
+    }
+
+    Function("endExport") { (success: Bool) in
+      self.keeper.end(success: success)
+    }
+
+    /// Encodes finished sentences into one part of an audiobook.
+    AsyncFunction("encodePart") { (wavs: [String], gaps: [Double], out: String, promise: Promise) in
+      DispatchQueue.global(qos: .utility).async {
+        do {
+          try AudiobookFile.encode(wavs.map(Self.fileURL), gaps: gaps, to: Self.fileURL(out))
+          promise.resolve(nil)
+        } catch {
+          promise.reject("E_ENCODE", Self.message(error))
+        }
+      }
+    }
+
+    /// Puts the parts together into the finished file; returns its length in seconds.
+    AsyncFunction("joinParts") { (parts: [String], out: String, title: String) async throws -> Double in
+      try await AudiobookFile.join(parts.map(Self.fileURL), to: Self.fileURL(out), title: title)
     }
 
     /// Settings > Reset: drops waiting sentences and the loaded voice.
