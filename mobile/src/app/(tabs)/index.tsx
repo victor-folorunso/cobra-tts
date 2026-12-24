@@ -31,7 +31,7 @@ export default function Library() {
       setBusy(true);
       const res = await pickAndImport();
       if (!res) return;
-      const doc = await addDoc(res.title, res.kind, res.text);
+      const doc = await addDoc(res.title, res.kind, res.text, res.original);
       await open(doc, false);
       router.navigate('/listen');
     } catch (e) {

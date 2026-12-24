@@ -5,7 +5,8 @@ name: iPhone build
 #
 # Only people with write access can start it (Actions > iPhone build > Run workflow).
 # It never runs for pull requests, so forks cannot reach the signing secrets:
-#   APPLE_TEAM_ID, IOS_DIST_P12 (base64), IOS_DIST_P12_PASSWORD, IOS_PROFILE (base64)
+#   APPLE_TEAM_ID, IOS_DIST_P12 (base64), IOS_DIST_P12_PASSWORD, IOS_PROFILE and
+#   IOS_WIDGET_PROFILE (base64; the widget is an app of its own to Apple)
 
 on:
   workflow_dispatch:
@@ -87,6 +88,7 @@ jobs:
           P12: ${{ secrets.IOS_DIST_P12 }}
           P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
           PROFILE: ${{ secrets.IOS_PROFILE }}
+          WIDGET_PROFILE: ${{ secrets.IOS_WIDGET_PROFILE }}
         run: |
           KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
           KEYCHAIN_PASSWORD=$(uuidgen)
@@ -100,9 +102,14 @@ jobs:
           rm "$RUNNER_TEMP/dist.p12"
           DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
           mkdir -p "$DIR"
+          install_profile() { # <file name> <variable for its name>
+            security cms -D -i "$DIR/$1.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+            echo "$2=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist")" >> "$GITHUB_ENV"
+          }
           printf '%s' "$PROFILE" | base64 --decode > "$DIR/cobra.mobileprovision"
-          security cms -D -i "$DIR/cobra.mobileprovision" > "$RUNNER_TEMP/profile.plist"
-          echo "PROFILE_NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist")" >> "$GITHUB_ENV"
+          printf '%s' "$WIDGET_PROFILE" | base64 --decode > "$DIR/cobra-widget.mobileprovision"
+          install_profile cobra PROFILE_NAME
+          install_profile cobra-widget WIDGET_PROFILE_NAME
           security find-identity -v -p codesigning "$KEYCHAIN" | grep -c "Apple Distribution"
 
       - name: Archive
@@ -110,18 +117,22 @@ jobs:
         env:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          # Sign only the app itself: pods and Swift packages do not take a profile.
+          # Sign only the app and its widget: pods and Swift packages do not take a profile.
           cat > "$RUNNER_TEMP/sign.rb" <<'RUBY'
           require 'xcodeproj'
           project = Xcodeproj::Project.open(Dir['ios/*.xcodeproj'].first)
-          project.targets.select { |t| t.product_type == 'com.apple.product-type.application' }.each do |t|
+          profiles = {
+            'com.apple.product-type.application' => ENV['PROFILE_NAME'],
+            'com.apple.product-type.app-extension' => ENV['WIDGET_PROFILE_NAME'],
+          }
+          project.targets.select { |t| profiles.key?(t.product_type) }.each do |t|
             t.build_configurations.each do |c|
               c.build_settings.merge!(
                 'CODE_SIGN_STYLE' => 'Manual',
                 'DEVELOPMENT_TEAM' => ENV['TEAM_ID'],
                 'CODE_SIGN_IDENTITY' => 'Apple Distribution',
                 'CODE_SIGN_IDENTITY[sdk=iphoneos*]' => 'Apple Distribution',
-                'PROVISIONING_PROFILE_SPECIFIER' => ENV['PROFILE_NAME']
+                'PROVISIONING_PROFILE_SPECIFIER' => profiles[t.product_type]
               )
             end
           end
@@ -158,6 +169,7 @@ jobs:
             <key>signingCertificate</key><string>Apple Distribution</string>
             <key>provisioningProfiles</key><dict>
               <key>com.wonderperk.cobratts</key><string>$PROFILE_NAME</string>
+              <key>com.wonderperk.cobratts.ExpoWidgetsTarget</key><string>$WIDGET_PROFILE_NAME</string>
             </dict>
             <key>manageAppVersionAndBuildNumber</key><false/>
             <key>uploadSymbols</key><true/>
@@ -177,5 +189,5 @@ jobs:
       - name: Remove the signing files
         if: always()
         run: |
-          rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/cobra.mobileprovision" "$RUNNER_TEMP/dist.p12" "$RUNNER_TEMP/profile.plist"
+          rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/cobra.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/cobra-widget.mobileprovision" "$RUNNER_TEMP/dist.p12" "$RUNNER_TEMP/profile.plist"
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true

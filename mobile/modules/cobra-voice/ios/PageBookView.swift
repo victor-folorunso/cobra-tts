@@ -57,8 +57,6 @@ private enum Paper {
   static let color = UIColor(red: 0.97, green: 0.95, blue: 0.90, alpha: 1)
   static let ink = UIColor(red: 0.13, green: 0.12, blue: 0.10, alpha: 1)
   static let faint = UIColor(red: 0.13, green: 0.12, blue: 0.10, alpha: 0.45)
-  static let sentence = UIColor(red: 0.08, green: 0.72, blue: 0.53, alpha: 0.16)
-  static let word = UIColor(red: 0.08, green: 0.72, blue: 0.53, alpha: 0.48)
   static let margins = UIEdgeInsets(top: 28, left: 26, bottom: 44, right: 26)
 }
 
@@ -115,6 +113,7 @@ private final class PageCanvas: UIView {
   private let frameToDraw: CTFrame
   var sentence: NSRange? { didSet { if sentence != oldValue { setNeedsDisplay() } } }
   var word: NSRange? { didSet { if word != oldValue { setNeedsDisplay() } } }
+  var look = ReadingLook() { didSet { if look != oldValue { setNeedsDisplay() } } }
   var turn: ((Int) -> Bool)?
 
   init(type: Typeset, range: NSRange, number: Int, text: String) {
@@ -159,12 +158,21 @@ private final class PageCanvas: UIView {
     context.textMatrix = .identity
     context.translateBy(x: 0, y: bounds.height)
     context.scaleBy(x: 1, y: -1)
-    fill(sentence, Paper.sentence, context)
-    fill(word, Paper.word, context)
+    if look.style == "marker" {
+      fill(sentence, look.tint.withAlphaComponent(0.28), context)
+      fill(word, look.tint.withAlphaComponent(0.8), context)
+    }
     CTFrameDraw(frameToDraw, context)
+    // the letters from the start of the sentence to the word being said take the colour
+    if look.style == "text", let sentence, let word {
+      let said = NSRange(location: sentence.location, length: word.location + word.length - sentence.location)
+      context.setBlendMode(.lighten)
+      fill(said, look.tint, context, grow: 0)
+      context.setBlendMode(.normal)
+    }
   }
 
-  private func fill(_ range: NSRange?, _ color: UIColor, _ context: CGContext) {
+  private func fill(_ range: NSRange?, _ color: UIColor, _ context: CGContext, grow: CGFloat = 2) {
     guard let range, range.length > 0 else { return }
     context.setFillColor(color.cgColor)
     for (line, origin) in lines {
@@ -176,8 +184,8 @@ private final class PageCanvas: UIView {
       let right = CTLineGetOffsetForStringIndex(line, to, nil)
       var (ascent, descent): (CGFloat, CGFloat) = (0, 0)
       _ = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
-      let box = CGRect(x: origin.x + left - 2, y: origin.y - descent - 2, width: right - left + 4, height: ascent + descent + 4)
-      context.addPath(UIBezierPath(roundedRect: box, cornerRadius: 4).cgPath)
+      let box = CGRect(x: origin.x + left, y: origin.y - descent, width: right - left, height: ascent + descent).insetBy(dx: -grow, dy: -grow)
+      context.addPath(UIBezierPath(roundedRect: box, cornerRadius: grow * 2).cgPath)
     }
     context.fillPath()
   }
@@ -217,11 +225,14 @@ private final class PageController: UIViewController {
 final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
   let onSentence = EventDispatcher()
   let onPage = EventDispatcher()
+  let onBlank = EventDispatcher()
 
   var book = ""
   var place: [Int] = []
   var fontSize: Double = 20
   var returns = 0
+  var look = ReadingLook()
+  var quiet = false
 
   private let pager = UIPageViewController(transitionStyle: .pageCurl, navigationOrientation: .horizontal)
   private var content: BookText?
@@ -254,17 +265,7 @@ final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCo
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    if window == nil {
-      pager.willMove(toParent: nil)
-      pager.removeFromParent()
-      return
-    }
-    guard pager.parent == nil else { return }
-    var next: UIResponder? = self.next
-    while let responder = next, !(responder is UIViewController) { next = responder.next }
-    guard let parent = next as? UIViewController else { return }
-    parent.addChild(pager)
-    pager.didMove(toParent: parent)
+    adopt(pager)
   }
 
   override func layoutSubviews() {
@@ -380,6 +381,7 @@ final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCo
     for case let page as PageController in pager.viewControllers ?? [] {
       page.canvas.sentence = sentenceRange
       page.canvas.word = wordRange
+      page.canvas.look = look
     }
   }
 
@@ -407,6 +409,7 @@ final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCo
     let canvas = PageCanvas(type: type, range: pages[index], number: index + 1, text: text)
     canvas.sentence = sentenceRange
     canvas.word = wordRange
+    canvas.look = look
     canvas.turn = { [weak self] step in self?.turn(step) ?? false }
     return PageController(index: index, canvas: canvas)
   }
@@ -440,10 +443,10 @@ final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCo
     let point = tap.location(in: page.canvas)
     if point.x < Paper.margins.left { turn(-1) }
     else if point.x > bounds.width - Paper.margins.right { turn(1) }
-    else if let at = page.canvas.character(at: point), let content {
+    else if !quiet, let at = page.canvas.character(at: point), let content {
       following = true
       onSentence(["index": content.sentence(at: at)])
-    }
+    } else { onBlank([:]) }
   }
 
   // MARK: - UIPageViewController

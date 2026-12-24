@@ -28,4 +28,6 @@ export const Font = {
 
 /** Leaves room so content never sits under the floating pill tab bar or mini player. */
 export const BottomInset = 170;
+/** How far the tab bar reaches above the home bar. */
+export const TabBarHeight = Platform.OS === 'ios' ? 62 : 86;
 export const MaxWidth = 720;

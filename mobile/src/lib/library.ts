@@ -13,6 +13,8 @@ export type Doc = {
   /** index of the sentence to resume from */
   position: number;
   sentences: number;
+  /** the PDF itself is kept, so its pages can be shown */
+  original?: boolean;
 };
 
 const INDEX_KEY = 'cobra.library.v1';
@@ -47,8 +49,22 @@ export async function readDocText(id: string): Promise<string> {
 
 export async function deleteDocText(id: string) {
   if (web) return AsyncStorage.removeItem(`cobra.doc.${id}`);
-  const f = new File(docsDir(), `${id}.txt`);
-  if (f.exists) f.delete();
+  for (const name of [`${id}.txt`, `${id}.pdf`, `${id}.pages.json`]) {
+    const f = new File(docsDir(), name);
+    if (f.exists) f.delete();
+  }
+}
+
+/** Keeps the PDF and the text of each of its pages (to find sentences on them). */
+export async function keepOriginalPdf(id: string, uri: string, pages: string[]) {
+  await new File(uri).copy(new File(docsDir(), `${id}.pdf`));
+  new File(docsDir(), `${id}.pages.json`).write(JSON.stringify(pages));
+}
+
+export const originalPdf = (id: string) => new File(docsDir(), `${id}.pdf`).uri;
+
+export async function readPdfPages(id: string): Promise<string[]> {
+  return JSON.parse(await new File(docsDir(), `${id}.pages.json`).text()) as string[];
 }
 
 export function newId() {

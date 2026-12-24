@@ -7,6 +7,7 @@ import { Glass } from '@/components/glass';
 import { MiniPlayer } from '@/components/mini-player';
 import { Icon, tap, Txt } from '@/components/ui';
 import { C, MaxWidth, Radius, Space } from '@/constants/theme';
+import { useControlsHidden } from '@/state/controls';
 
 const TABS = [
   { name: 'index', href: '/', label: 'Library', sf: 'books.vertical.fill', web: 'doc' },
@@ -18,10 +19,11 @@ const TABS = [
 /** Floating glass pill nav for Android and web (iOS uses the system's Liquid Glass bar). */
 export default function PillTabs() {
   const insets = useSafeAreaInsets();
+  const hidden = useControlsHidden();
   return (
     <Tabs>
       <TabSlot style={{ flex: 1 }} />
-      <View pointerEvents="box-none" style={[styles.dock, { paddingBottom: insets.bottom + Space.m }]}>
+      <View pointerEvents="box-none" style={[styles.dock, { paddingBottom: insets.bottom + Space.m }, hidden && { display: 'none' }]}>
         <MiniPlayer />
         <TabList asChild>
           <Glass radius={Radius.pill} strong style={styles.pill}>

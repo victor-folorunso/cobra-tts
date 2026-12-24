@@ -3,6 +3,7 @@ import { useEffect, useSyncExternalStore, type ComponentType } from 'react';
 import { PixelRatio, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react-native';
 
 import { neuralAvailable } from '../../modules/cobra-voice';
+import { highlightColor, type HighlightStyle } from '@/lib/highlight';
 import { cobraVoice } from '@/lib/neural';
 
 export type PageInfo = {
@@ -20,6 +21,10 @@ type NativeProps = {
   place: number[];
   fontSize: number;
   returns: number;
+  highlight: HighlightStyle;
+  highlightColor: string;
+  quiet: boolean;
+  onBlank: () => void;
   onSentence: (e: NativeSyntheticEvent<{ index: number }>) => void;
   onPage: (e: NativeSyntheticEvent<PageInfo>) => void;
   style?: StyleProp<ViewStyle>;
@@ -35,6 +40,10 @@ export function BookPages({
   paragraphs,
   index,
   returns,
+  highlight,
+  color,
+  quiet,
+  onBlank,
   onSentence,
   onPage,
   style,
@@ -45,6 +54,11 @@ export function BookPages({
   index: number;
   /** raise it to go back to the place being read */
   returns: number;
+  highlight: HighlightStyle;
+  color: string;
+  /** the controls are hidden: a tap only asks for them */
+  quiet: boolean;
+  onBlank: () => void;
   onSentence: (index: number) => void;
   onPage: (info: PageInfo) => void;
   style?: StyleProp<ViewStyle>;
@@ -57,6 +71,7 @@ export function BookPages({
   }, [id, sentences, paragraphs]);
   if (!NativePages) return null;
   const spoken = word && word.text === sentences[index] ? word : null;
+  const { bright, ink } = highlightColor(color);
   return (
     <NativePages
       style={style}
@@ -64,6 +79,10 @@ export function BookPages({
       place={[index, spoken?.start ?? -1, spoken?.end ?? -1]}
       fontSize={20 * Math.min(PixelRatio.getFontScale(), 1.6)}
       returns={returns}
+      highlight={highlight}
+      highlightColor={highlight === 'text' ? ink : bright}
+      quiet={quiet}
+      onBlank={onBlank}
       onSentence={(e) => onSentence(e.nativeEvent.index)}
       onPage={(e) => onPage(e.nativeEvent)}
     />

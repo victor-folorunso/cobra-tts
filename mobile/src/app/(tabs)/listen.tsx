@@ -1,39 +1,56 @@
-import { router } from 'expo-router';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AccessibilityInfo, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Backdrop } from '@/components/backdrop';
 import { BookPages, pagesAvailable, type PageInfo } from '@/components/book-pages';
 import { Glass } from '@/components/glass';
+import { PdfPages } from '@/components/pdf-pages';
+import { ReaderControls } from '@/components/reader-controls';
 import { Button, Icon, tap, Txt } from '@/components/ui';
-import { VoiceStatusLine, voiceStatusText } from '@/components/voice-status';
+import { voiceStatusText } from '@/components/voice-status';
 import { BottomInset, C, Font, MaxWidth, Radius, Space } from '@/constants/theme';
+import { highlightColor, type HighlightStyle } from '@/lib/highlight';
 import { cobraVoice } from '@/lib/neural';
 import { estimateMinutes } from '@/lib/text';
+import { setControlsHidden, useControlsHidden } from '@/state/controls';
 import { usePlayer } from '@/state/player';
 
-const SPEEDS = [0.75, 1, 1.25, 1.5, 2, 2.5, 3];
+/** The controls step aside after this long without a touch while Cobra reads. */
+const HIDE_AFTER = 5000;
 
 export default function Listen() {
   const insets = useSafeAreaInsets();
-  const { current, sentences, paragraphs, index, playing, toggle, seek, skip, settings, setRate, setPages, voiceStatus, voiceError, dismissVoiceError } = usePlayer();
-  const waitingText = voiceStatusText(voiceStatus, playing);
+  const { current, sentences, paragraphs, index, playing, seek, settings, changeSettings, voiceStatus, voiceError, dismissVoiceError } = usePlayer();
+  const waiting = !!voiceStatusText(voiceStatus, playing);
   const list = useRef<FlatList<string>>(null);
   const [page, setPage] = useState<PageInfo | null>(null);
   const [returns, setReturns] = useState(0);
+  const [pdfProblem, setPdfProblem] = useState<string | null>(null);
+  const { hidden, mayHide, touched, show, hide } = useControls(playing, waiting, settings.autoHide);
+  const dragFrom = useRef(0);
+
+  const docId = current?.id;
+  const inPdf = pagesAvailable && !!current?.original && settings.pdfPages && pdfProblem !== docId;
+  const inPages = pagesAvailable && !inPdf && settings.pages;
+  const scrolling = !inPdf && !inPages;
 
   useEffect(() => {
-    if (sentences.length && index < sentences.length) {
+    if (scrolling && sentences.length && index < sentences.length) {
       list.current?.scrollToIndex({ index, viewPosition: 0.3, animated: true });
     }
-  }, [index, sentences.length, settings.pages]);
+  }, [index, sentences.length, scrolling]);
+
+  const noPdf = useCallback(() => setPdfProblem(docId ?? null), [docId]);
 
   if (!current) {
     return (
       <View style={[styles.fill, styles.empty, { paddingTop: insets.top }]}>
         <Backdrop />
-        <Icon name="waveform" web="play" size={44} color={C.accent} />
+        <Icon name="waveform" web="graphic_eq" size={44} color={C.accent} />
         <Txt kind="title">Nothing playing</Txt>
         <Txt kind="dim" style={{ textAlign: 'center', maxWidth: 280 }}>
           Pick a document from your Library and Cobra will read it to you.
@@ -43,169 +60,244 @@ export default function Listen() {
     );
   }
 
-  const remaining = sentences.slice(index).join(' ').length;
-  const nextSpeed = SPEEDS[(SPEEDS.indexOf(settings.rate) + 1) % SPEEDS.length] ?? 1;
+  const left = `${estimateMinutes(sentences.slice(index).join(' ').length, settings.rate)} min left`;
+  const where = !scrolling && page?.pages ? `Page ${page.page} of ${page.pages} · ${left}` : `Sentence ${index + 1} of ${sentences.length} · ${left}`;
+  const color = highlightColor(settings.highlightColor);
 
-  const inPages = pagesAvailable && settings.pages;
-  const actions = (
-    <View style={styles.actions}>
-      {pagesAvailable ? (
-        <Button
-          label={inPages ? 'Scroll' : 'Turn pages'}
-          icon={inPages ? 'scroll' : 'book'}
-          variant="ghost"
-          style={styles.action}
-          onPress={() => setPages(!inPages)}
+  const pick = (i: number) => {
+    tap();
+    seek(i);
+  };
+  const turned = (info: PageInfo) => {
+    setPage(info);
+    // turning ahead by hand is reading: get out of the way
+    if (!info.following && mayHide) hide();
+  };
+  const views = (
+    <View style={styles.views}>
+      {pagesAvailable && current.original ? (
+        <ViewButton
+          label={inPdf ? 'Text' : 'PDF pages'}
+          icon={inPdf ? 'text.alignleft' : 'doc.richtext'}
+          web="description"
+          onPress={() => {
+            setPage(null);
+            setPdfProblem(null);
+            changeSettings({ pdfPages: !inPdf });
+          }}
         />
       ) : null}
       {pagesAvailable ? (
-        <Button
-          label="Audiobook"
-          icon="square.and.arrow.down"
-          variant="ghost"
-          style={styles.action}
-          onPress={() => router.push({ pathname: '/audiobook', params: { id: current.id } })}
+        <ViewButton
+          label={settings.pages ? 'Scroll' : 'Flip pages'}
+          icon={settings.pages ? 'scroll' : 'book'}
+          web="menu_book"
+          onPress={() => {
+            setPage(null);
+            changeSettings({ pages: !settings.pages });
+          }}
         />
       ) : null}
+      {pagesAvailable ? (
+        <ViewButton label="Audiobook" icon="square.and.arrow.down" web="download" onPress={() => router.push({ pathname: '/audiobook', params: { id: current.id } })} />
+      ) : null}
+      <ViewButton label="Options" icon="textformat" web="tune" onPress={() => router.navigate('/settings')} />
     </View>
   );
   const problem = voiceError ? (
-    <Glass radius={Radius.m} style={styles.errorCard}>
+    <Glass radius={Radius.m} strong style={styles.errorCard}>
       <Txt>{voiceError}</Txt>
       <Button label="Dismiss" variant="ghost" onPress={dismissVoiceError} />
     </Glass>
   ) : null;
+  const pageProps = {
+    style: styles.fill,
+    index,
+    sentences,
+    returns,
+    highlight: settings.highlight,
+    color: settings.highlightColor,
+    quiet: hidden,
+    onSentence: pick,
+    onPage: turned,
+    onBlank: () => (hidden ? show() : hide()),
+  };
 
   return (
-    <View style={styles.fill}>
+    <View style={styles.fill} onTouchStart={touched}>
       <Backdrop />
-      {inPages ? (
-        <View style={[styles.book, { paddingTop: insets.top + Space.s, paddingBottom: insets.bottom + 96 + 80 + Space.m }]}>
-          {actions}
-          {problem}
-          <BookPages
-            style={styles.pages}
-            bookId={current.id}
-            sentences={sentences}
-            paragraphs={paragraphs}
-            index={index}
-            returns={returns}
-            onPage={setPage}
-            onSentence={(i) => {
-              tap();
-              seek(i);
-            }}
-          />
-          <View style={styles.pageLine}>
-            {page && !page.following ? (
-              <>
-                <Pressable accessibilityRole="button" hitSlop={10} onPress={() => setReturns((n) => n + 1)}>
-                  <Txt style={styles.pageLink}>Back to the voice</Txt>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  hitSlop={10}
-                  onPress={() => {
-                    tap();
-                    seek(page.sentence);
-                    setReturns((n) => n + 1);
-                  }}>
-                  <Txt style={styles.pageLink}>Read from here</Txt>
-                </Pressable>
-              </>
-            ) : (
-              <Txt kind="dim" style={{ fontSize: 12 }}>
-                {page?.pages ? `Page ${page.page} of ${page.pages} · ` : ''}
-                {estimateMinutes(remaining, settings.rate)} min left
+      <StatusBar style="light" hidden={hidden} animated />
+      {scrolling ? (
+        <FlatList
+          ref={list}
+          data={sentences}
+          keyExtractor={(_, i) => String(i)}
+          contentContainerStyle={[styles.column, { paddingTop: insets.top + Space.l, paddingBottom: BottomInset + 140 + insets.bottom }]}
+          onScrollToIndexFailed={(e) => setTimeout(() => list.current?.scrollToIndex({ index: e.index, animated: false }), 120)}
+          onScrollBeginDrag={(e) => {
+            dragFrom.current = e.nativeEvent.contentOffset.y;
+          }}
+          onScrollEndDrag={(e) => {
+            const moved = e.nativeEvent.contentOffset.y - dragFrom.current;
+            if (moved < -24) show();
+            else if (moved > 24 && mayHide) hide();
+          }}
+          ListHeaderComponent={
+            <View style={{ gap: 4, marginBottom: Space.l }}>
+              <Txt kind="label" style={{ color: C.accent }}>
+                Now reading
               </Txt>
-            )}
-          </View>
-        </View>
+              <Txt kind="hero" style={{ fontSize: 28 }} numberOfLines={2}>
+                {current.title}
+              </Txt>
+              {views}
+              {problem}
+              {pdfProblem === docId ? <Txt kind="dim">The original pages of this PDF could not be shown, so here is its text.</Txt> : null}
+            </View>
+          }
+          extraData={[waiting, hidden, settings]}
+          renderItem={({ item, index: i }) => {
+            const active = i === index;
+            const plain = settings.highlight === 'off';
+            return (
+              <Pressable
+                onPress={() => (hidden ? show() : pick(i))}
+                style={[styles.sentence, active && settings.highlight === 'marker' && { backgroundColor: `${color.bright}1A` }]}>
+                <Txt style={[styles.reading, { color: plain || active ? C.text : i < index ? C.textFaint : C.textDim }, active && waiting && styles.readingWaiting]}>
+                  {active && !plain ? <SpokenText text={item} look={settings.highlight} color={color.bright} /> : item}
+                </Txt>
+              </Pressable>
+            );
+          }}
+        />
       ) : (
-      <FlatList
-        ref={list}
-        data={sentences}
-        keyExtractor={(_, i) => String(i)}
-        contentContainerStyle={[styles.column, { paddingTop: insets.top + Space.l, paddingBottom: BottomInset + 140 + insets.bottom }]}
-        onScrollToIndexFailed={(e) => setTimeout(() => list.current?.scrollToIndex({ index: e.index, animated: false }), 120)}
-        ListHeaderComponent={
-          <View style={{ gap: 4, marginBottom: Space.l }}>
-            <Txt kind="label" style={{ color: C.accent }}>
-              Now reading
-            </Txt>
-            <Txt kind="hero" style={{ fontSize: 28 }} numberOfLines={2}>
-              {current.title}
-            </Txt>
-            <Txt kind="dim">
-              {estimateMinutes(remaining, settings.rate)} min left · sentence {index + 1} of {sentences.length}
-            </Txt>
-            {actions}
-            {problem}
-          </View>
-        }
-        extraData={waitingText}
-        renderItem={({ item, index: i }) => {
-          const active = i === index;
-          const waiting = active && !!waitingText;
-          return (
-            <Pressable
-              onPress={() => {
-                tap();
-                seek(i);
-              }}
-              style={[styles.sentence, active && styles.sentenceActive]}>
-              <Txt style={[styles.reading, { color: active ? C.text : i < index ? C.textFaint : C.textDim }, waiting && styles.readingWaiting]}>
-                {active ? <SpokenText text={item} /> : item}
-              </Txt>
-            </Pressable>
-          );
-        }}
-      />
+        // the pages keep their size when the controls come and go, so the text never jumps
+        <View style={[styles.book, { paddingTop: insets.top + Space.xs, paddingBottom: Math.max(insets.bottom - 10, Space.s) + 44 + Space.s }]}>
+          {inPdf ? (
+            <PdfPages {...pageProps} docId={current.id} turns={settings.pages} onProblem={noPdf} />
+          ) : (
+            <BookPages {...pageProps} bookId={current.id} paragraphs={paragraphs} />
+          )}
+        </View>
       )}
 
-      <View pointerEvents="box-none" style={[styles.controlsDock, { bottom: insets.bottom + 96 }]}>
-        {waitingText ? (
-          <Glass radius={Radius.m} strong style={styles.status}>
-            <VoiceStatusLine status={voiceStatus} playing={playing} detail />
+      {!scrolling && (!hidden || problem) ? (
+        <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} pointerEvents="box-none" style={[styles.top, { paddingTop: insets.top + Space.s }]}>
+          {hidden ? null : (
+            <Glass radius={Radius.l} strong style={styles.topBar}>
+              <Txt numberOfLines={1} style={{ fontWeight: '700' }}>
+                {current.title}
+              </Txt>
+              {views}
+            </Glass>
+          )}
+          {problem}
+        </Animated.View>
+      ) : null}
+
+      {!scrolling && page && !page.following ? (
+        <View pointerEvents="box-none" style={[styles.away, { bottom: insets.bottom + (hidden ? 52 : 250) }]}>
+          <Glass radius={Radius.pill} strong style={styles.awayPill}>
+            <Pressable accessibilityRole="button" style={styles.awayButton} onPress={() => setReturns((n) => n + 1)}>
+              <Txt style={styles.link}>Back to the voice</Txt>
+            </Pressable>
+            <View style={styles.awaySep} />
+            <Pressable
+              accessibilityRole="button"
+              style={styles.awayButton}
+              onPress={() => {
+                pick(page.sentence);
+                setReturns((n) => n + 1);
+              }}>
+              <Txt style={styles.link}>Read from here</Txt>
+            </Pressable>
           </Glass>
-        ) : null}
-        <Glass radius={Radius.l} strong style={styles.controls}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Speed ${settings.rate} times`} onPress={() => setRate(nextSpeed)} style={styles.speed} hitSlop={8}>
-            <Txt style={{ fontWeight: '800', color: C.accent }}>{settings.rate}×</Txt>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Previous sentence" onPress={() => skip(-1)} hitSlop={10} style={styles.ctrl}>
-            <Icon name="backward.fill" web="back" size={22} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={playing ? 'Pause' : 'Play'}
-            onPress={() => {
-              tap();
-              toggle();
-            }}
-            style={styles.playBig}>
-            <Icon name={playing ? 'pause.fill' : 'play.fill'} web={playing ? 'pause' : 'play'} size={28} color={C.accentInk} />
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Next sentence" onPress={() => skip(1)} hitSlop={10} style={styles.ctrl}>
-            <Icon name="forward.fill" web="forward" size={22} />
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Change voice" onPress={() => router.navigate('/voices')} style={styles.speed} hitSlop={8}>
-            <Icon name="person.wave.2.fill" web="sparkle" size={20} color={C.textDim} />
-          </Pressable>
-        </Glass>
-      </View>
+        </View>
+      ) : null}
+
+      <ReaderControls hidden={hidden} where={where} onHide={hide} onShow={show} />
     </View>
   );
 }
 
-/** The sentence being read, with the word being spoken lit up. */
-function SpokenText({ text }: { text: string }) {
+/**
+ * When the controls show. They hide a few seconds into reading, on scrolling down and with the
+ * Hide button; a tap, scrolling up or pausing brings them back. With VoiceOver on they stay.
+ */
+function useControls(playing: boolean, waiting: boolean, auto: boolean) {
+  const hidden = useControlsHidden();
+  const [touches, setTouches] = useState(0);
+  const [focused, setFocused] = useState(false);
+  const [reader, setReader] = useState(false);
+
+  useEffect(() => {
+    AccessibilityInfo.isScreenReaderEnabled().then(setReader).catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('screenReaderChanged', setReader);
+    return () => sub.remove();
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => {
+        setFocused(false);
+        setControlsHidden(false);
+      };
+    }, []),
+  );
+
+  // pausing brings them back
+  useEffect(() => {
+    if (!playing) setControlsHidden(false);
+  }, [playing]);
+
+  const mayHide = auto && !reader;
+  useEffect(() => {
+    if (!mayHide || !focused || !playing || waiting || hidden) return;
+    const timer = setTimeout(() => setControlsHidden(true), HIDE_AFTER);
+    return () => clearTimeout(timer);
+  }, [mayHide, focused, playing, waiting, hidden, touches]);
+
+  return {
+    hidden,
+    mayHide,
+    touched: () => setTouches((n) => n + 1),
+    show: () => setControlsHidden(false),
+    hide: () => setControlsHidden(true),
+  };
+}
+
+function ViewButton({ label, icon, web, onPress }: { label: string; icon: string; web: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => {
+        tap();
+        onPress();
+      }}
+      style={({ pressed }) => [styles.view, pressed && { opacity: 0.7 }]}>
+      <Icon name={icon} web={web} size={15} color={C.accent} />
+      <Txt style={{ fontSize: 13, fontWeight: '700' }}>{label}</Txt>
+    </Pressable>
+  );
+}
+
+/** The sentence being read: the word being spoken is marked, or the letters change colour as they are said. */
+function SpokenText({ text, look, color }: { text: string; look: HighlightStyle; color: string }) {
   const word = useSyncExternalStore(cobraVoice.onWord, cobraVoice.spokenWord, () => null);
   if (word?.text !== text) return text;
+  if (look === 'text') {
+    return (
+      <>
+        <Text style={{ color }}>{text.slice(0, word.end)}</Text>
+        {text.slice(word.end)}
+      </>
+    );
+  }
   return (
     <>
       {text.slice(0, word.start)}
-      <Text style={styles.word}>{text.slice(word.start, word.end)}</Text>
+      <Text style={{ color: C.accentInk, backgroundColor: color }}>{text.slice(word.start, word.end)}</Text>
       {text.slice(word.end)}
     </>
   );
@@ -214,23 +306,27 @@ function SpokenText({ text }: { text: string }) {
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: C.bg },
   empty: { alignItems: 'center', justifyContent: 'center', gap: Space.m, padding: Space.xl },
-  actions: { flexDirection: 'row', gap: Space.s, marginTop: Space.s },
-  action: { paddingVertical: 9, paddingHorizontal: Space.l },
-  book: { flex: 1, paddingHorizontal: Space.m, gap: Space.s, width: '100%', maxWidth: MaxWidth, alignSelf: 'center' },
-  pages: { flex: 1 },
-  pageLine: { flexDirection: 'row', justifyContent: 'center', gap: Space.xl, minHeight: 22 },
-  pageLink: { color: C.accent, fontWeight: '700', fontSize: 13 },
+  views: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.s, marginTop: Space.s },
+  view: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 36,
+    paddingHorizontal: Space.m,
+    borderRadius: Radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  book: { flex: 1, paddingHorizontal: Space.s, width: '100%', maxWidth: MaxWidth, alignSelf: 'center' },
+  top: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center', gap: Space.s },
+  topBar: { width: '92%', maxWidth: 440, padding: Space.m },
+  away: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  awayPill: { flexDirection: 'row', alignItems: 'center' },
+  awayButton: { minHeight: 44, paddingHorizontal: Space.l, justifyContent: 'center' },
+  awaySep: { width: StyleSheet.hairlineWidth, height: 20, backgroundColor: C.textFaint },
+  link: { color: C.accent, fontWeight: '700', fontSize: 13 },
   column: { paddingHorizontal: Space.l, width: '100%', maxWidth: MaxWidth, alignSelf: 'center' },
   sentence: { paddingVertical: 6, paddingHorizontal: Space.s, borderRadius: Radius.s, marginHorizontal: -Space.s },
-  sentenceActive: { backgroundColor: 'rgba(61,242,176,0.10)' },
-  word: { color: C.accentInk, backgroundColor: C.accent },
   readingWaiting: { opacity: 0.55 },
-  errorCard: { padding: Space.m, gap: Space.s, marginTop: Space.s },
-  status: { paddingVertical: Space.s, paddingHorizontal: Space.m, marginBottom: Space.s, width: '92%', maxWidth: 440 },
+  errorCard: { padding: Space.m, gap: Space.s, marginTop: Space.s, width: '92%', maxWidth: 440 },
   reading: { fontSize: 21, lineHeight: 31, fontFamily: Font.serif },
-  controlsDock: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
-  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.s, padding: Space.s, width: '92%', maxWidth: 440 },
-  ctrl: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  speed: { width: 52, height: 48, alignItems: 'center', justifyContent: 'center' },
-  playBig: { width: 64, height: 64, borderRadius: 32, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
 });

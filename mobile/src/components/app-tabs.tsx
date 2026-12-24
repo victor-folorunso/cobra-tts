@@ -1,7 +1,9 @@
+import { usePathname } from 'expo-router';
 import { NativeTabs } from 'expo-router/native-tabs';
 
 import { MiniPlayer } from '@/components/mini-player';
 import { C } from '@/constants/theme';
+import { useControlsHidden } from '@/state/controls';
 import { usePlayer } from '@/state/player';
 
 /**
@@ -10,9 +12,12 @@ import { usePlayer } from '@/state/player';
  */
 export default function AppTabs() {
   const { current } = usePlayer();
+  const hidden = useControlsHidden();
+  // the Listen screen has the full player: two would only stack up
+  const mini = usePathname() !== '/listen';
   return (
-    <NativeTabs tintColor={C.accent} minimizeBehavior="onScrollDown" labelStyle={{ selected: { color: C.accent } }}>
-      {current ? (
+    <NativeTabs hidden={hidden} tintColor={C.accent} minimizeBehavior="onScrollDown" labelStyle={{ selected: { color: C.accent } }}>
+      {current && mini ? (
         <NativeTabs.BottomAccessory>
           <MiniPlayer bare />
         </NativeTabs.BottomAccessory>

@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 
 import {
   deleteDocText,
+  keepOriginalPdf,
   loadLibrary,
   newId,
   readDocText,
@@ -12,6 +13,8 @@ import {
   type Doc,
   type DocKind,
 } from '@/lib/library';
+import { HIGHLIGHT_COLORS, highlightColor, isHighlightStyle, type HighlightStyle } from '@/lib/highlight';
+import type { Original } from '@/lib/importers';
 import { errorText, log } from '@/lib/log';
 import { deleteAudiobook, loadAudiobooks, pauseAudiobook } from '@/lib/audiobook';
 import { DEFAULT_MODEL, MODELS, deleteRetiredModels, isDownloaded, modelById, voiceOf } from '@/lib/models';
@@ -29,8 +32,16 @@ export type Settings = {
   voices: Record<string, string>;
   /** read by turning pages instead of scrolling */
   pages: boolean;
+  /** show a PDF's own pages instead of its text */
+  pdfPages: boolean;
+  highlight: HighlightStyle;
+  highlightColor: string;
+  /** the controls step aside while Cobra reads */
+  autoHide: boolean;
 };
-const DEFAULT_SETTINGS: Settings = { rate: 1, modelId: DEFAULT_MODEL.id, voices: {}, pages: false };
+const DEFAULT_SETTINGS: Settings = { rate: 1, modelId: DEFAULT_MODEL.id, voices: {}, pages: false, pdfPages: false, highlight: 'marker', highlightColor: HIGHLIGHT_COLORS[0].id, autoHide: true };
+/** The settings about how reading looks; they take effect at once. */
+type LookSettings = Pick<Settings, 'pages' | 'pdfPages' | 'highlight' | 'highlightColor' | 'autoHide'>;
 
 /** Sentences are prepared through the end of the paragraph after next (at least 8, at most 20). */
 const AHEAD_PARAGRAPHS = 2;
@@ -49,7 +60,7 @@ type PlayerState = {
   playing: boolean;
   settings: Settings;
   engine: SpeechEngine;
-  addDoc: (title: string, kind: DocKind, raw: string) => Promise<Doc>;
+  addDoc: (title: string, kind: DocKind, raw: string, original?: Original) => Promise<Doc>;
   removeDoc: (id: string) => Promise<void>;
   open: (doc: Doc, autoplay?: boolean) => Promise<void>;
   toggle: () => void;
@@ -57,7 +68,7 @@ type PlayerState = {
   seek: (index: number) => void;
   skip: (delta: number) => void;
   setRate: (rate: number) => void;
-  setPages: (pages: boolean) => void;
+  changeSettings: (change: Partial<LookSettings>) => void;
   /** Reads with this model and voice from now on (stops reading first). */
   chooseVoice: (modelId: string, voiceId?: string) => void;
   /** true once we know whether a Cobra voice is installed */
@@ -270,7 +281,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       playing,
       settings,
       engine,
-      async addDoc(title, kind, raw) {
+      async addDoc(title, kind, raw, original) {
         const text = cleanText(raw);
         if (!text) throw new Error('That file has no readable text.');
         const doc: Doc = {
@@ -283,6 +294,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           sentences: splitSentences(text).length,
         };
         await writeDocText(doc.id, text);
+        if (original) {
+          // without it the text can still be read, so a full phone is no reason to refuse the PDF
+          await keepOriginalPdf(doc.id, original.uri, original.pages)
+            .then(() => (doc.original = true))
+            .catch((e) => log(`original PDF not kept: ${errorText(e)}`));
+        }
         const next = [doc, ...live.current.docs];
         setDocs(next);
         await saveLibrary(next);
@@ -335,8 +352,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           speakFrom(live.current.index);
         }
       },
-      setPages(pages) {
-        saveSettings({ ...live.current.settings, pages });
+      changeSettings(change) {
+        saveSettings({ ...live.current.settings, ...change });
       },
       chooseVoice(modelId, voiceId) {
         if (live.current.playing) pause();
@@ -409,7 +426,9 @@ function describeVoiceError(e: unknown): string {
 function pick(o: Partial<Settings> & Record<string, unknown>): Partial<Settings> {
   const out: Partial<Settings> = {};
   if (typeof o.rate === 'number') out.rate = o.rate;
-  if (typeof o.pages === 'boolean') out.pages = o.pages;
+  for (const k of ['pages', 'pdfPages', 'autoHide'] as const) if (typeof o[k] === 'boolean') out[k] = o[k];
+  if (isHighlightStyle(o.highlight)) out.highlight = o.highlight;
+  if (typeof o.highlightColor === 'string') out.highlightColor = highlightColor(o.highlightColor).id;
   if (typeof o.modelId === 'string') out.modelId = modelById(o.modelId).id;
   if (o.voices && typeof o.voices === 'object') out.voices = o.voices;
   return out;

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { Glass } from '@/components/glass';
+import { ReadingSettings } from '@/components/reading-settings';
 import { Button, Icon, Screen, tap, Txt } from '@/components/ui';
 import { C, Radius, Space } from '@/constants/theme';
 import { startTips, subscribeTips, tip, TIPS, type TipState } from '@/lib/tips';
@@ -113,6 +114,8 @@ export default function Settings() {
           </Txt>
         </View>
       </Glass>
+
+      <ReadingSettings />
 
       <Txt kind="label">Support Cobra</Txt>
       <Glass style={[styles.group, { padding: Space.l, gap: Space.m }]}>

@@ -7,7 +7,9 @@ import { docxToText, odtToText, openZip, pptxToText, rtfToText } from '@/lib/off
 
 import { CobraVoice } from '../../modules/cobra-voice';
 
-export type Imported = { title: string; kind: DocKind; text: string };
+/** A PDF as it was opened, and the text of each page. */
+export type Original = { uri: string; pages: string[] };
+export type Imported = { title: string; kind: DocKind; text: string; original?: Original };
 
 /** Opens the system file picker and turns the chosen file into plain text. */
 export async function pickAndImport(): Promise<Imported | null> {
@@ -21,7 +23,7 @@ export async function pickAndImport(): Promise<Imported | null> {
   const name = asset.name ?? 'Untitled';
   const ext = name.split('.').pop()?.toLowerCase() ?? '';
   const title = name.replace(/\.[^.]+$/, '');
-  const { kind, text } = await readFile(asset.uri, ext);
+  const { kind, text, original } = await readFile(asset.uri, ext);
   if (!/[\p{L}\p{N}]/u.test(text)) {
     throw new Error(
       kind === 'pdf'
@@ -29,14 +31,15 @@ export async function pickAndImport(): Promise<Imported | null> {
         : 'There is no text to read in this file.',
     );
   }
-  return { title, kind, text };
+  return original ? { title, kind, text, original } : { title, kind, text };
 }
 
-async function readFile(uri: string, ext: string): Promise<{ kind: DocKind; text: string }> {
+async function readFile(uri: string, ext: string): Promise<Omit<Imported, 'title'>> {
   if (ext === 'epub') return { kind: 'epub', text: await epubToText(await readBytes(uri)) };
   if (ext === 'pdf') {
     if (!CobraVoice) throw new Error('Cobra opens PDFs in the iPhone app.');
-    return { kind: 'pdf', text: pdfPagesToText(await CobraVoice.pdfPages(uri)) };
+    const pages = await CobraVoice.pdfPages(uri);
+    return { kind: 'pdf', text: pdfPagesToText(pages), original: { uri, pages } };
   }
   if (ext === 'docx') return { kind: 'docx', text: await docxToText(await readBytes(uri), decodeEntities) };
   if (ext === 'odt') return { kind: 'odt', text: await odtToText(await readBytes(uri), decodeEntities) };
