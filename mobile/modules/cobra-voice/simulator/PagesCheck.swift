@@ -1,0 +1,129 @@
+import ExpoModulesCore
+import UIKit
+
+/// Opens a book the way the Listen screen does (the view first, its text a moment later), then
+/// reads, turns, resizes and swaps books. It prints PAGES OK when nothing crashed on the way.
+@main
+final class PagesCheck: UIResponder, UIApplicationDelegate {
+  func application(_ app: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+    setvbuf(stdout, nil, _IONBF, 0)
+    NSSetUncaughtExceptionHandler { print("CRASH: \($0.name.rawValue): \($0.reason ?? "")\n\($0.callStackSymbols.prefix(14).joined(separator: "\n"))") }
+    return true
+  }
+
+  func application(_ app: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+    let made = UISceneConfiguration(name: nil, sessionRole: session.role)
+    made.delegateClass = CheckScene.self
+    return made
+  }
+}
+
+final class CheckScene: UIResponder, UIWindowSceneDelegate {
+  var window: UIWindow?
+  private let holder = UIView()
+  private var last = ""
+  private var turns = 0
+
+  func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+    guard let scene = scene as? UIWindowScene else { return }
+    let window = UIWindow(windowScene: scene)
+    self.window = window
+    let root = UIViewController()
+    root.view.backgroundColor = .black
+    window.rootViewController = root
+    window.makeKeyAndVisible()
+    holder.frame = root.view.bounds.insetBy(dx: 8, dy: 60)
+    root.view.addSubview(holder)
+    Task { @MainActor in await run() }
+  }
+
+  private func step(_ name: String) { print("STEP \(name)  [\(last)]") }
+  private func wait(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+
+  private func book(_ id: String, paragraphs: Int) -> BookText {
+    var (sentences, numbers): ([String], [Int]) = ([], [])
+    for p in 0..<paragraphs {
+      for s in 0..<4 {
+        sentences.append("This is sentence \(s + 1) of paragraph \(p + 1), long enough to run over a line or two of the page.")
+        numbers.append(p)
+      }
+    }
+    return BookText(id: id, sentences: sentences, paragraphs: numbers)
+  }
+
+  private func mount(_ id: String) -> PageBookView {
+    let view = PageBookView()
+    view.onPage.heard = { [weak self] in self?.last = "page \($0["page"]!) of \($0["pages"]!) following \($0["following"]!)" }
+    view.book = id
+    view.place = [0, -1, -1]
+    view.sync()
+    holder.addSubview(view)
+    view.frame = holder.bounds
+    return view
+  }
+
+  private func turn(_ view: UIView, _ way: UIAccessibilityScrollDirection) {
+    var all: [UIView] = [view]
+    while let next = all.popLast() {
+      if next.accessibilityTraits.contains(.causesPageTurn) {
+        if next.accessibilityScroll(way) { turns += 1 }
+        return
+      }
+      all += next.subviews
+    }
+  }
+
+  @MainActor private func run() async {
+    step("mount, text not there yet")
+    var view = mount("a")
+    await wait(0.6)
+    step("text arrives")
+    BookText.open = book("a", paragraphs: 120)
+    await wait(1.5)
+    step("read on")
+    for i in 0..<40 {
+      view.place = [i, 0, 4]
+      view.sync()
+      await wait(0.12)
+    }
+    await wait(1)
+    step("turn by hand")
+    for _ in 0..<4 { turn(view, .next); await wait(1) }
+    for _ in 0..<2 { turn(view, .previous); await wait(1) }
+    step("turned \(turns) times; back to the voice")
+    view.returns += 1
+    view.sync()
+    await wait(1)
+    print("SCREENSHOT")
+    await wait(4)
+    step("smaller, larger, bigger type, in the middle of a turn")
+    turn(view, .next)
+    view.frame.size.height -= 120
+    await wait(0.4)
+    view.frame = holder.bounds
+    view.fontSize = 28
+    view.sync()
+    await wait(1.5)
+    step("another book while it is open")
+    view.book = "b"
+    view.sync()
+    await wait(0.3)
+    BookText.open = book("b", paragraphs: 3)
+    await wait(1)
+    step("leave and come back")
+    view.removeFromSuperview()
+    await wait(0.3)
+    holder.addSubview(view)
+    await wait(0.5)
+    view.removeFromSuperview()
+    view = mount("b")
+    await wait(1)
+    step("an empty book")
+    view.book = "c"
+    view.sync()
+    BookText.open = BookText(id: "c", sentences: [], paragraphs: [])
+    await wait(1)
+    print(turns >= 6 ? "PAGES OK" : "PAGES DID NOT TURN")
+    exit(0)
+  }
+}

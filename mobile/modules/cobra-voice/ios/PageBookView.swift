@@ -234,7 +234,8 @@ final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCo
   var look = ReadingLook()
   var quiet = false
 
-  private let pager = UIPageViewController(transitionStyle: .pageCurl, navigationOrientation: .horizontal)
+  /// Made with the first page: on screen without one, UIKit's page curl stops the whole app.
+  private var pager: UIPageViewController?
   private var content: BookText?
   private var type: Typeset?
   private var pages: [NSRange] = []
@@ -253,24 +254,18 @@ final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCo
     layer.cornerRadius = 14
     layer.cornerCurve = .continuous
     backgroundColor = Paper.color
-    pager.dataSource = self
-    pager.delegate = self
-    pager.view.backgroundColor = Paper.color
-    // Its own tap areas are half the page each; a tap here picks a sentence instead.
-    for case let tap as UITapGestureRecognizer in pager.gestureRecognizers { tap.isEnabled = false }
-    addSubview(pager.view)
     NotificationCenter.default.addObserver(self, selector: #selector(textArrived), name: BookText.arrived, object: nil)
-    pager.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+    addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    adopt(pager)
+    if let pager { adopt(pager) }
   }
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    pager.view.frame = bounds
+    pager?.view.frame = bounds
     sync()
   }
 
@@ -378,7 +373,7 @@ final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCo
   }
 
   private func mark() {
-    for case let page as PageController in pager.viewControllers ?? [] {
+    for case let page as PageController in pager?.viewControllers ?? [] {
       page.canvas.sentence = sentenceRange
       page.canvas.word = wordRange
       page.canvas.look = look
@@ -390,6 +385,7 @@ final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCo
     let forward = index >= shown
     shown = index
     turning = animated
+    let pager = self.pager ?? makePager()
     pager.setViewControllers([page], direction: forward ? .forward : .reverse, animated: animated) { [weak self] _ in
       guard animated else { return }
       // UIKit is still tidying up inside this callback
@@ -401,6 +397,20 @@ final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCo
       }
     }
     report()
+  }
+
+  private func makePager() -> UIPageViewController {
+    let new = UIPageViewController(transitionStyle: .pageCurl, navigationOrientation: .horizontal)
+    new.dataSource = self
+    new.delegate = self
+    new.view.backgroundColor = Paper.color
+    // Its own tap areas are half the page each; a tap here picks a sentence instead.
+    for case let tap as UITapGestureRecognizer in new.gestureRecognizers { tap.isEnabled = false }
+    pager = new
+    new.view.frame = bounds
+    addSubview(new.view)
+    if window != nil { adopt(new) }
+    return new
   }
 
   private func page(_ index: Int) -> PageController? {
@@ -424,7 +434,7 @@ final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCo
   }
 
   private func report() {
-    guard let content, pages.indices.contains(shown) else { return }
+    guard let content, !content.sentences.isEmpty, pages.indices.contains(shown) else { return }
     let start = pages[shown].location
     var first = content.sentence(at: start)
     // begin with the first sentence that starts on this page, if there is one
@@ -439,11 +449,11 @@ final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCo
   }
 
   @objc private func tapped(_ tap: UITapGestureRecognizer) {
-    guard !turning, let page = pager.viewControllers?.first as? PageController else { return }
+    guard !turning, let page = pager?.viewControllers?.first as? PageController else { return }
     let point = tap.location(in: page.canvas)
     if point.x < Paper.margins.left { turn(-1) }
     else if point.x > bounds.width - Paper.margins.right { turn(1) }
-    else if !quiet, let at = page.canvas.character(at: point), let content {
+    else if !quiet, let at = page.canvas.character(at: point), let content, !content.sentences.isEmpty {
       following = true
       onSentence(["index": content.sentence(at: at)])
     } else { onBlank([:]) }
