@@ -10,10 +10,10 @@ import { C, MaxWidth, Radius, Space } from '@/constants/theme';
 import { useControlsHidden } from '@/state/controls';
 
 const TABS = [
-  { name: 'index', href: '/', label: 'Library', sf: 'books.vertical.fill', web: 'doc' },
-  { name: 'listen', href: '/listen', label: 'Listen', sf: 'waveform', web: 'play' },
-  { name: 'voices', href: '/voices', label: 'Voices', sf: 'person.wave.2.fill', web: 'sparkle' },
-  { name: 'settings', href: '/settings', label: 'Settings', sf: 'gearshape.fill', web: 'check' },
+  { name: 'index', href: '/', label: 'Library', sf: 'books.vertical.fill', web: 'menu_book' },
+  { name: 'listen', href: '/listen', label: 'Listen', sf: 'waveform', web: 'graphic_eq' },
+  { name: 'voices', href: '/voices', label: 'Voices', sf: 'person.wave.2.fill', web: 'record_voice_over' },
+  { name: 'settings', href: '/settings', label: 'Settings', sf: 'gearshape.fill', web: 'settings' },
 ] as const;
 
 /** Floating glass pill nav for Android and web (iOS uses the system's Liquid Glass bar). */

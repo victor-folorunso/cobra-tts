@@ -38,7 +38,7 @@ export function MiniPlayer({ bare }: { bare?: boolean }) {
           toggle();
         }}
         style={styles.play}>
-        <Icon name={playing ? 'pause.fill' : 'play.fill'} web={playing ? 'pause' : 'play'} size={18} color={C.text} />
+        <Icon name={playing ? 'pause.fill' : 'play.fill'} web={playing ? 'pause' : 'play_arrow'} size={18} color={C.text} />
       </Pressable>
       <View style={[styles.progress, { width: `${progress * 100}%` }]} />
     </Pressable>
