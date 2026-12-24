@@ -87,7 +87,7 @@ export default function Library() {
         <Txt kind="title" style={{ fontSize: 22 }}>
           Turn any text into listening.
         </Txt>
-        <Txt kind="dim">Books, articles and notes, read aloud on your phone.</Txt>
+        <Txt kind="dim">PDFs, Word documents, books, articles and notes, read aloud on your phone.</Txt>
         <View style={styles.heroButtons}>
           <Button label={busy ? 'Opening…' : 'Open a file'} icon="doc.badge.plus" webIcon="plus" onPress={importFile} style={{ flex: 1 }} />
           <Button label="Paste" icon="doc.on.clipboard" webIcon="copy" variant="ghost" onPress={() => setPasting((p) => !p)} />
@@ -155,7 +155,19 @@ export default function Library() {
 }
 
 function kindLabel(kind: Doc['kind']) {
-  return { text: 'Text', markdown: 'Markdown', html: 'Web page', epub: 'EPUB book', pdf: 'PDF', pasted: 'Pasted', sample: 'Guide' }[kind];
+  return {
+    text: 'Text',
+    markdown: 'Markdown',
+    html: 'Web page',
+    epub: 'EPUB book',
+    pdf: 'PDF',
+    docx: 'Word document',
+    odt: 'OpenDocument',
+    rtf: 'Rich text',
+    pptx: 'Slides',
+    pasted: 'Pasted',
+    sample: 'Guide',
+  }[kind];
 }
 
 const styles = StyleSheet.create({

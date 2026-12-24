@@ -1,9 +1,9 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
-import JSZip from 'jszip';
 import { Platform } from 'react-native';
 
 import type { DocKind } from '@/lib/library';
+import { docxToText, odtToText, openZip, pptxToText, rtfToText } from '@/lib/office';
 
 import { CobraVoice } from '../../modules/cobra-voice';
 
@@ -33,23 +33,28 @@ export async function pickAndImport(): Promise<Imported | null> {
 }
 
 async function readFile(uri: string, ext: string): Promise<{ kind: DocKind; text: string }> {
-
   if (ext === 'epub') return { kind: 'epub', text: await epubToText(await readBytes(uri)) };
   if (ext === 'pdf') {
     if (!CobraVoice) throw new Error('Cobra opens PDFs in the iPhone app.');
     return { kind: 'pdf', text: pdfPagesToText(await CobraVoice.pdfPages(uri)) };
   }
+  if (ext === 'docx') return { kind: 'docx', text: await docxToText(await readBytes(uri), decodeEntities) };
+  if (ext === 'odt') return { kind: 'odt', text: await odtToText(await readBytes(uri), decodeEntities) };
+  if (ext === 'pptx') return { kind: 'pptx', text: await pptxToText(await readBytes(uri), decodeEntities) };
+  if (ext === 'doc' || ext === 'ppt') throw new Error(`This is an old Office file. Save it as .${ext}x or PDF, then open that.`);
+  if (ext === 'pages' || ext === 'key') throw new Error('Cobra cannot open this directly. In Pages or Keynote, export it as PDF or Word, then open that.');
   if (NOT_TEXT.test(ext)) throw new Error(UNSUPPORTED);
   const raw = await readString(uri);
   if (raw.slice(0, 4000).includes('\0')) throw new Error(UNSUPPORTED);
+  if (ext === 'rtf' || raw.startsWith('{\\rtf')) return { kind: 'rtf', text: rtfToText(raw) };
   if (ext === 'html' || ext === 'htm' || ext === 'xhtml') return { kind: 'html', text: htmlToText(raw) };
   if (ext === 'md' || ext === 'markdown') return { kind: 'markdown', text: markdownToText(raw) };
   return { kind: 'text', text: raw };
 }
 
-const UNSUPPORTED = 'Cobra cannot read this kind of file. It opens PDF, EPUB, web page (.html), Markdown and text files.';
+const UNSUPPORTED = 'Cobra cannot read this kind of file. It opens PDF, Word, EPUB, PowerPoint, OpenDocument, RTF, web page (.html), Markdown and text files.';
 const NOT_TEXT =
-  /^(docx?|pages|odt|rtfd?|xlsx?|numbers|pptx?|key|mobi|azw3?|kfx|zip|rar|7z|jpe?g|png|heic|gif|webp|mp3|m4a|m4b|wav|mp4|mov)$/;
+  /^(rtfd|xlsx?|numbers|mobi|azw3?|kfx|zip|rar|7z|jpe?g|png|heic|gif|webp|mp3|m4a|m4b|wav|mp4|mov)$/;
 
 /**
  * Joins the pages of a PDF, leaving out what is printed on every page: page numbers and
@@ -108,8 +113,11 @@ export function htmlToText(html: string) {
     .replace(/<\/(p|div|h[1-6]|li|blockquote|section|article|tr)>/gi, '\n\n')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, '')
-    .replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, entity);
+    .replace(ENTITY, entity);
 }
+
+const ENTITY = /&(#x[\da-f]+|#\d+|[a-z]+);/gi;
+const decodeEntities = (xml: string) => xml.replace(ENTITY, entity);
 
 export function markdownToText(md: string) {
   return md
@@ -123,7 +131,7 @@ export function markdownToText(md: string) {
 
 /** EPUB = a zip of XHTML chapters; read them in spine order. */
 async function epubToText(bytes: ArrayBuffer) {
-  const zip = await JSZip.loadAsync(bytes);
+  const zip = await openZip(bytes);
   const container = await zip.file('META-INF/container.xml')?.async('string');
   const opfPath = container?.match(/full-path="([^"]+)"/)?.[1];
   if (!opfPath) throw new Error('This EPUB looks damaged (no package file).');

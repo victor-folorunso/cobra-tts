@@ -50,9 +50,7 @@ final class KokoroEngine: VoiceEngine {
     // Open everything now, so no sentence has to wait for a model later.
     for seconds in Self.buckets {
       guard let frames = PipelineConstants.tFramesForBucket[seconds] else { continue }
-      let start = Date()
       try pipeline.prepareForBucket(bucketSec: seconds, tFrames: frames)
-      CobraLog.write(String(format: "  kokoro %d s models open in %.1f s", seconds, Date().timeIntervalSince(start)))
     }
     guard let first = voices.first else { throw VoiceError("the voices are missing") }
     _ = try speak(Array("hˈI.".unicodeScalars), style: style(first))

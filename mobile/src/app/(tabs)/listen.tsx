@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
-import { useEffect, useRef } from 'react';
-import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Backdrop } from '@/components/backdrop';
@@ -8,6 +8,7 @@ import { Glass } from '@/components/glass';
 import { Button, Icon, tap, Txt } from '@/components/ui';
 import { VoiceStatusLine, voiceStatusText } from '@/components/voice-status';
 import { BottomInset, C, Font, MaxWidth, Radius, Space } from '@/constants/theme';
+import { cobraVoice } from '@/lib/neural';
 import { estimateMinutes } from '@/lib/text';
 import { usePlayer } from '@/state/player';
 
@@ -81,7 +82,9 @@ export default function Listen() {
                 seek(i);
               }}
               style={[styles.sentence, active && styles.sentenceActive]}>
-              <Txt style={[styles.reading, { color: active ? C.text : i < index ? C.textFaint : C.textDim }, waiting && styles.readingWaiting]}>{item}</Txt>
+              <Txt style={[styles.reading, { color: active ? C.text : i < index ? C.textFaint : C.textDim }, waiting && styles.readingWaiting]}>
+                {active ? <SpokenText text={item} /> : item}
+              </Txt>
             </Pressable>
           );
         }}
@@ -122,12 +125,26 @@ export default function Listen() {
   );
 }
 
+/** The sentence being read, with the word being spoken lit up. */
+function SpokenText({ text }: { text: string }) {
+  const word = useSyncExternalStore(cobraVoice.onWord, cobraVoice.spokenWord, () => null);
+  if (word?.text !== text) return text;
+  return (
+    <>
+      {text.slice(0, word.start)}
+      <Text style={styles.word}>{text.slice(word.start, word.end)}</Text>
+      {text.slice(word.end)}
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: C.bg },
   empty: { alignItems: 'center', justifyContent: 'center', gap: Space.m, padding: Space.xl },
   column: { paddingHorizontal: Space.l, width: '100%', maxWidth: MaxWidth, alignSelf: 'center' },
   sentence: { paddingVertical: 6, paddingHorizontal: Space.s, borderRadius: Radius.s, marginHorizontal: -Space.s },
   sentenceActive: { backgroundColor: 'rgba(61,242,176,0.10)' },
+  word: { color: C.accentInk, backgroundColor: C.accent },
   readingWaiting: { opacity: 0.55 },
   errorCard: { padding: Space.m, gap: Space.s, marginTop: Space.s },
   status: { paddingVertical: Space.s, paddingHorizontal: Space.m, marginBottom: Space.s, width: '92%', maxWidth: 440 },

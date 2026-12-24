@@ -2,7 +2,7 @@ Cobra reads the user's own documents aloud with speech models that run on the iP
 
 HOW TO TEST
 1. Open Cobra. Tap "Get Cobra's voice to start listening" at the top of Library (or press play on "Welcome to Cobra").
-2. Pick a voice model and tap Download. Phonon is the quicker one: 96 MB. Kokoro is 326 MB. The size is shown before anything is downloaded. Please use Wi-Fi and keep the app open.
+2. Pick a set of voices and tap Download. Cobra Quick (the open-source Phonon model) is 96 MB. Cobra Clear (the open-source Kokoro model) is 326 MB. The size is shown before anything is downloaded. Please use Wi-Fi and keep the app open.
 3. The first time, the iPhone takes up to a minute to prepare the voice. Then Cobra introduces itself.
 4. In Library, open "Welcome to Cobra", a PDF, an EPUB or a text file, or tap Paste. Press play.
 5. Voices: tap a name to hear it and use it.

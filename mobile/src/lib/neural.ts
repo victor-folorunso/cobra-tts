@@ -5,6 +5,7 @@ import { CobraVoice } from '../../modules/cobra-voice';
 import { errorText, log } from '@/lib/log';
 import { DEFAULT_MODEL, modelDir, voiceOf, type VoiceModel } from '@/lib/models';
 import type { SpeechEngine, VoiceStatus } from '@/lib/speech';
+import { wordAt, wordTimes, type WordTime } from '@/lib/word-times';
 
 const CACHE_DIR = `${FS.cacheDirectory}cobra-audio/`;
 /** Finished sentences kept in memory (their WAVs stay on disk either way). */
@@ -14,16 +15,12 @@ const VOICE_VERSION = 'v7';
 /** Finished sentences on disk: the oldest go once there is more than this. */
 const CACHE_MB = 500;
 const TRIM_EVERY = 100;
+/** How often the reader checks which word is being spoken, and how far ahead it looks (seconds). */
+const WORD_CHECK_MS = 60;
+const WORD_LEAD = 0.04;
 
-/** How many seconds of speech the phone makes per second, in each situation. */
-export type SpeedResult = { front: number | null; minimized: number | null; heat: string };
-const SPEED_TEST_MS = 60_000;
-const SPEED_LINES = [
-  'The road out of town ran straight for a mile, then bent toward the river and the old stone bridge.',
-  'She read the letter twice, folded it, and put it back in the drawer without saying a word.',
-  'Was it worth it? Nobody could say, but they had come too far to turn around now.',
-  'In 1998 the library held 40,000 books; today it holds almost three times as many.',
-];
+/** The word being spoken: its sentence and where it sits in it. */
+export type SpokenWord = { text: string; start: number; end: number };
 
 type Job = {
   key: string;
@@ -54,6 +51,15 @@ function createNeuralEngine() {
   let player: AudioPlayer | null = null;
   /** What the player is playing now: a sentence (with its finish callback) or the silence loop. */
   let playing: { token: number; onDone: (() => void) | null } = { token: 0, onDone: null };
+  /** Word times of the sentence being played. `started`: the player reports this sentence, not the one before. */
+  let spoken: { text: string; times: WordTime[]; started: boolean } | null = null;
+  let word: SpokenWord | null = null;
+  const wordListeners = new Set<() => void>();
+  const setWord = (w: SpokenWord | null) => {
+    if (w === word || (w && word && w.text === word.text && w.start === word.start)) return;
+    word = w;
+    wordListeners.forEach((l) => l());
+  };
   let nowPlaying = 'Cobra';
   let lockScreenSet = false;
   let playToken = 0;
@@ -153,10 +159,15 @@ function createNeuralEngine() {
    */
   function play(uri: string, loop: boolean, token: number, rate: number, onDone: (() => void) | null) {
     playing = { token, onDone };
+    spoken = null;
+    setWord(null);
     if (!player) {
-      player = createAudioPlayer({ uri });
+      player = createAudioPlayer({ uri }, { updateInterval: WORD_CHECK_MS });
       player.addListener('playbackStatusUpdate', (st) => {
-        if (!st.didJustFinish) return;
+        if (!st.didJustFinish) {
+          followWord(st.currentTime);
+          return;
+        }
         const { token: t, onDone: done } = playing;
         if (done && t === playToken) {
           playing = { token: t, onDone: null };
@@ -179,11 +190,27 @@ function createNeuralEngine() {
     }
   }
 
+  function followWord(time: number) {
+    if (!spoken) return;
+    if (time < 0.5) spoken.started = true;
+    if (!spoken.started) return;
+    const now = spoken.times[wordAt(spoken.times, time + WORD_LEAD)];
+    if (now) setWord({ text: spoken.text, start: now.start, end: now.end });
+  }
+
+  /** Gets the word times of the sentence that has just started playing. */
+  async function timeWords(text: string, uri: string, token: number) {
+    const heard = await CobraVoice?.pauses(uri);
+    if (heard && token === playToken) spoken = { text, times: wordTimes(text, heard.seconds, heard.pauses), started: false };
+  }
+
   /** Stops the sound and forgets every sentence still waiting to be made. */
   function halt() {
     playToken++;
     urgent = null;
     wanted = [];
+    spoken = null;
+    setWord(null);
     player?.pause();
     trim();
     setStatus('idle');
@@ -212,40 +239,6 @@ function createNeuralEngine() {
       CobraVoice.trimAudio(CACHE_DIR, CACHE_MB).catch(() => {});
       if (!isLoaded()) await CobraVoice.load(model.id, modelDir(model));
     },
-    /** Makes speech for a minute without saving it, while the app may be minimized. */
-    async speedTest(onProgress: (p: number, soFar: SpeedResult) => void): Promise<SpeedResult | null> {
-      if (!CobraVoice) return null;
-      halt();
-      const my = playToken;
-      const dir = modelDir(model);
-      const out = `${FS.cacheDirectory}cobra-speed-test.wav`;
-      const sums = { front: { audio: 0, compute: 0 }, minimized: { audio: 0, compute: 0 } };
-      const speed = (s: { audio: number; compute: number }) => (s.compute ? s.audio / s.compute : null);
-      let heat = 'cool';
-      const result = (): SpeedResult => ({ front: speed(sums.front), minimized: speed(sums.minimized), heat });
-      log(`speed test started: ${model.name} · ${voice}`);
-      await startAudio();
-      play(await silence(), true, my, 1, null); // keeps the app awake when minimized
-      try {
-        await CobraVoice.load(model.id, dir);
-        const start = Date.now();
-        for (let i = 0; Date.now() - start < SPEED_TEST_MS; i++) {
-          const st = await CobraVoice.synthesize(model.id, dir, voice, SPEED_LINES[i % SPEED_LINES.length], out);
-          if (my !== playToken) return null;
-          const sum = st.background ? sums.minimized : sums.front;
-          sum.audio += st.audioMs;
-          sum.compute += st.computeMs;
-          heat = st.heat ?? heat;
-          onProgress(Math.min(1, (Date.now() - start) / SPEED_TEST_MS), result());
-        }
-        const r = result();
-        log(`speed test: in front ${r.front?.toFixed(1) ?? '-'}x · minimized ${r.minimized?.toFixed(1) ?? '-'}x · phone ${r.heat}`);
-        return r;
-      } finally {
-        if (my === playToken) player?.pause();
-        FS.deleteAsync(out, { idempotent: true }).catch(() => {});
-      }
-    },
     setNowPlaying(title: string) {
       nowPlaying = title;
       if (lockScreenSet) player?.updateLockScreenMetadata({ title, artist: 'Cobra' });
@@ -257,6 +250,8 @@ function createNeuralEngine() {
       wanted = [];
       for (const j of jobs.values()) if (j.state === 'queued') j.reject(new Error('reset'));
       jobs.clear();
+      spoken = null;
+      setWord(null);
       player?.pause();
       setStatus('idle');
       await CobraVoice?.reset();
@@ -269,6 +264,14 @@ function createNeuralEngine() {
       const queued = texts.filter((t) => jobs.get(key(t))?.state === 'queued').length;
       if (queued) log(`prepare ${texts.length} ahead (${queued} still to make)`);
       pump();
+    },
+    /** The word being spoken, and a way to hear when it changes. */
+    spokenWord: () => word,
+    onWord(listener: () => void) {
+      wordListeners.add(listener);
+      return () => {
+        wordListeners.delete(listener);
+      };
     },
     onStatus(listener: (s: VoiceStatus) => void) {
       statusListeners.add(listener);
@@ -300,6 +303,7 @@ function createNeuralEngine() {
         const waited = Date.now() - asked;
         log(`play ${short(text)} ${ready ? 'ready' : `after waiting ${(waited / 1000).toFixed(1)} s`}`);
         play(uri, false, my, rate, onDone);
+        timeWords(text, uri, my).catch((e) => log(`no word times: ${errorText(e)}`));
         setStatus('speaking');
       })().catch((e) => {
         clearTimeout(waiting);
@@ -313,13 +317,15 @@ function createNeuralEngine() {
     stop() {
       playToken++;
       urgent = null;
+      spoken = null;
+      setWord(null);
       player?.pause();
       setStatus('idle');
     },
   };
 }
 
-/** One engine for the whole app: reading, trying a voice and the speed test never overlap. */
+/** One engine for the whole app: reading and trying a voice never overlap. */
 export const cobraVoice = createNeuralEngine();
 
 let silenceUri: Promise<string> | null = null;

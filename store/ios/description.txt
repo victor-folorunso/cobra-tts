@@ -9,21 +9,21 @@ FREE, AND THAT IS IT
 • Every voice and feature included
 
 70 VOICES TO CHOOSE FROM
-• Two voice models: Kokoro, warm and clear, and Phonon, small and quick
+• Two sets of voices: Cobra Clear, warm and clear, and Cobra Quick, small and fast
 • Voices from the United States and the United Kingdom
 • A few storybook characters, from a fairy godmother to an old sea captain
 • Tap a name to hear it
 
 MADE FOR LISTENING
-• Reads PDF, EPUB, web pages, Markdown and plain text, or anything you paste
-• Follows along sentence by sentence; tap any line to jump there
+• Opens PDF, Word, EPUB, PowerPoint, RTF, web pages and plain text, or anything you paste
+• Highlights each word as it is read; tap any line to jump there
 • Speed from 0.5x to 3x
 • Keeps reading with the phone locked or in another app
 • Remembers where you stopped in every document
 
 GOOD TO KNOW
 • Cobra reads English
-• The first download is 96 MB or 326 MB, depending on the voice model, so use Wi-Fi if you can
+• The first download is 96 MB or 326 MB, depending on the voices you pick, so use Wi-Fi if you can
 • Scanned PDFs (pictures of pages) and copy-protected books cannot be read
 • iOS 18 or later
 

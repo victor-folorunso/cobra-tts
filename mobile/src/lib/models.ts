@@ -16,6 +16,7 @@ export type Voice = {
 
 export type VoiceModel = {
   id: EngineKind;
+  /** Cobra's own name for it. The credits page names the open-source model behind it. */
   name: string;
   tagline: string;
   voices: Voice[];
@@ -63,7 +64,7 @@ const PHONON_VOICES = [
 export const MODELS: VoiceModel[] = [
   {
     id: 'kokoro',
-    name: 'Kokoro',
+    name: 'Cobra Clear',
     tagline: 'Warm and clear. The best one to start with.',
     voices: KOKORO_VOICES,
     defaultVoice: 'af_heart',
@@ -75,7 +76,7 @@ export const MODELS: VoiceModel[] = [
   },
   {
     id: 'phonon',
-    name: 'Phonon',
+    name: 'Cobra Quick',
     tagline: 'Small and quick, with more voices and some storybook characters.',
     voices: PHONON_VOICES,
     defaultVoice: 'Easton',

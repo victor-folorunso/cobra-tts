@@ -189,7 +189,7 @@ export default function Settings() {
           icon="ladybug.fill"
           web="bug"
           title="Report a bug on GitHub"
-          detail="Add the diagnostic log from Voices so it can be fixed."
+          detail="Say what you did and what happened, so it can be fixed."
           onPress={() => Linking.openURL(`${REPO_URL}/issues`).catch(() => {})}
         />
       </Glass>
@@ -229,7 +229,7 @@ export default function Settings() {
           Free and open source. Everything is read on your phone: your documents never leave it, and there is no
           account and no tracking.
         </Txt>
-        <Txt kind="mono">{deviceInfo()}</Txt>
+        <Txt kind="dim" style={{ fontSize: 12 }}>Version {Application.nativeApplicationVersion ?? 'preview'}</Txt>
         <View style={{ flexDirection: 'row', gap: Space.xl, marginTop: Space.s }}>
           <Pressable accessibilityRole="link" hitSlop={10} onPress={() => Linking.openURL(PRIVACY_URL).catch(() => {})}>
             <Txt style={styles.link}>Privacy policy</Txt>

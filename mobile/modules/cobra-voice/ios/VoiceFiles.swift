@@ -37,6 +37,41 @@ enum VoiceAudio {
     [Float](repeating: 0, count: Int(seconds * Double(voiceSampleRate)))
   }
 
+  /// Finds the quiet stretches (0.07 s or longer) in a WAV file that `writeWAV` made.
+  static func pauses(inWAV url: URL) throws -> (seconds: Double, pauses: [[Double]]) {
+    let data = try Data(contentsOf: url)
+    let count = max(0, data.count - 44) / 2
+    let window = voiceSampleRate / 100
+    let limit = 393  // 0.012 of full scale
+    var found: [[Double]] = []
+    data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+      var quietFrom: Int?
+      let windows = count / window
+      for i in 0...windows {
+        var isQuiet = i < windows
+        if isQuiet {
+          for n in (i * window)..<((i + 1) * window) {
+            let sample = Int16(littleEndian: raw.loadUnaligned(fromByteOffset: 44 + n * 2, as: Int16.self))
+            if abs(Int(sample)) >= limit {
+              isQuiet = false
+              break
+            }
+          }
+        }
+        if isQuiet {
+          if quietFrom == nil { quietFrom = i }
+        } else if let from = quietFrom {
+          if i - from >= 7 {
+            let end = i < windows ? Double(i) / 100 : Double(count) / Double(voiceSampleRate)
+            found.append([Double(from) / 100, end])
+          }
+          quietFrom = nil
+        }
+      }
+    }
+    return (Double(count) / Double(voiceSampleRate), found)
+  }
+
   /// Writes a 16-bit mono WAV file.
   static func writeWAV(_ samples: [Float], to url: URL) throws {
     var data = Data(capacity: 44 + samples.count * 2)
