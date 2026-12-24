@@ -1,14 +1,16 @@
 export const SAMPLE_TITLE = 'Welcome to Cobra';
 
 /** Bump when the text changes, so phones that already have the sample get the new one. */
-export const SAMPLE_VERSION = 3;
+export const SAMPLE_VERSION = 4;
 
 // Deliberately messy in places (a PDF-style line break, a run-on sentence) to show the voice copes.
 export const SAMPLE_TEXT = `Welcome to Cobra, a reader that speaks.
 
 Cobra reads your documents out loud, right on your phone. No account, no internet, no limits. Tap any sentence to jump to it, and change the speed whenever you like.
 
-The voice you are hearing is Cobra's own. It runs entirely on your phone, and it is built on a language model, so it understands what it reads: where a question rises, where a pause belongs, and what to do when the punctua-
-tion is wrong or missing like in this long run-on sentence that never seems to stop and still needs to sound natural when it is read aloud.
+The voice you are hearing runs entirely on your phone. It takes messy text in its stride, even when the punctua-
+tion is missing, like in this long run-on sentence that never seems to stop and still needs to sound natural when it is read aloud.
+
+Want someone else to read? Open Voices to switch between two voice models, with voices from the United States and the United Kingdom.
 
 Open a book or article from the Library to start. Cobra reads text, Markdown, web pages and EPUB books.`;

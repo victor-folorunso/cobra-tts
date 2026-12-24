@@ -13,21 +13,24 @@ import {
   type DocKind,
 } from '@/lib/library';
 import { errorText, log } from '@/lib/log';
-import { MODEL, deleteRetiredModels, isDownloaded } from '@/lib/models';
-import { createNeuralEngine } from '@/lib/neural';
+import { DEFAULT_MODEL, MODELS, deleteRetiredModels, isDownloaded, modelById, voiceOf } from '@/lib/models';
+import { cobraVoice } from '@/lib/neural';
 import { silentEngine, type SpeechEngine, type VoiceStatus } from '@/lib/speech';
 import { cleanText, splitParagraphs, splitSentences } from '@/lib/text';
 import { SAMPLE_TEXT, SAMPLE_TITLE, SAMPLE_VERSION } from '@/lib/sample';
 
-/** Cobra has one model and one voice, so the reading speed is the only setting. */
 export type Settings = {
   rate: number;
+  /** the model that reads */
+  modelId: string;
+  /** the voice picked in each model */
+  voices: Record<string, string>;
 };
-const DEFAULT_SETTINGS: Settings = { rate: 1 };
+const DEFAULT_SETTINGS: Settings = { rate: 1, modelId: DEFAULT_MODEL.id, voices: {} };
 
-/** Sentences are prepared through the end of the paragraph after next (at least 3, at most 20). */
+/** Sentences are prepared through the end of the paragraph after next (at least 8, at most 20). */
 const AHEAD_PARAGRAPHS = 2;
-const AHEAD_MIN = 3;
+const AHEAD_MIN = 8;
 const AHEAD_MAX = 20;
 const SETTINGS_KEY = 'cobra.settings.v1';
 const SAMPLE_VERSION_KEY = 'cobra.sample.version';
@@ -48,10 +51,11 @@ type PlayerState = {
   seek: (index: number) => void;
   skip: (delta: number) => void;
   setRate: (rate: number) => void;
-  updateSettings: (patch: Partial<Settings>) => void;
+  /** Reads with this model and voice from now on (stops reading first). */
+  chooseVoice: (modelId: string, voiceId?: string) => void;
   /** true once we know whether a Cobra voice is installed */
   voiceChecked: boolean;
-  /** a Cobra voice is downloaded and selected */
+  /** the selected model is downloaded */
   voiceReady: boolean;
   /** re-check installed voices (after a download or delete) */
   refreshVoice: () => Promise<boolean>;
@@ -77,10 +81,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [voiceReady, setVoiceReady] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>('idle');
   const [voiceError, setVoiceError] = useState<string | null>(null);
-  const engine = useMemo<SpeechEngine & { prepare?: (t: string[]) => void }>(
-    () => (voiceReady ? createNeuralEngine() : silentEngine),
-    [voiceReady],
-  );
+  const engine: SpeechEngine = voiceReady ? cobraVoice : silentEngine;
 
   // refs so the "sentence finished" callback always sees the latest state
   const live = useRef({ sentences, index, playing, settings, current, docs, paragraphs: [] as number[] });
@@ -97,19 +98,35 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return engine.onStatus(setVoiceStatus);
   }, [engine]);
 
-  /** Is Cobra's voice downloaded? */
+  const saveSettings = useCallback((next: Settings) => {
+    setSettings(next);
+    live.current.settings = next;
+    AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+  }, []);
+
+  /** Finds the model to read with: the chosen one, else any that is downloaded. */
   const checkVoice = useCallback(async () => {
     try {
-      const ok = await isDownloaded(MODEL);
-      setVoiceReady(ok);
-      return ok;
-    } catch {
+      const chosen = modelById(live.current.settings.modelId);
+      for (const m of [chosen, ...MODELS.filter((x) => x !== chosen)]) {
+        if (!(await isDownloaded(m))) continue;
+        const st = live.current.settings;
+        if (st.modelId !== m.id) saveSettings({ ...st, modelId: m.id });
+        cobraVoice.use(m, voiceOf(m, st.voices[m.id]).id);
+        cobraVoice.warm().catch((e) => log(`load ahead failed: ${errorText(e)}`));
+        setVoiceReady(true);
+        return true;
+      }
+      setVoiceReady(false);
+      return false;
+    } catch (e) {
+      log(`voice check failed: ${errorText(e)}`);
       setVoiceReady(false);
       return false;
     } finally {
       setVoiceChecked(true);
     }
-  }, []);
+  }, [saveSettings]);
 
   useEffect(() => {
     deleteRetiredModels().catch((e) => log(`could not delete an old model: ${errorText(e)}`));
@@ -208,7 +225,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const play = useCallback(() => {
     if (!engineRef.current || engineRef.current === silentEngine) {
-      // No Cobra voice yet: never fall back to a robotic phone voice. Meet the narrator first.
+      // No Cobra voice yet: never fall back to a robotic phone voice. Get one first.
       setPlaying(false);
       router.push('/setup');
       return;
@@ -296,22 +313,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         seek(live.current.index + delta);
       },
       setRate(rate) {
-        const next = { ...live.current.settings, rate };
-        setSettings(next);
-        AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+        saveSettings({ ...live.current.settings, rate });
         if (live.current.playing) {
-          live.current.settings = next;
           stopSpeech();
           speakFrom(live.current.index);
         }
       },
-      updateSettings(patch) {
+      chooseVoice(modelId, voiceId) {
         if (live.current.playing) pause();
-        log(`settings ${JSON.stringify(patch)}`);
-        const next = { ...live.current.settings, ...patch };
-        setSettings(next);
-        AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
-        live.current.settings = next;
+        const st = live.current.settings;
+        const m = modelById(modelId);
+        const voice = voiceOf(m, voiceId ?? st.voices[m.id]).id;
+        saveSettings({ ...st, modelId: m.id, voices: { ...st.voices, [m.id]: voice } });
+        cobraVoice.use(m, voice);
+        cobraVoice.warm().catch((e) => log(`load ahead failed: ${errorText(e)}`));
       },
       voiceChecked,
       voiceReady,
@@ -328,7 +343,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         log('reset finished');
       },
     }),
-    [docs, current, sentences, index, playing, settings, engine, stopSpeech, pause, play, speakFrom, seek, voiceChecked, voiceReady, checkVoice, voiceStatus, voiceError],
+    [docs, current, sentences, index, playing, settings, engine, stopSpeech, pause, play, speakFrom, seek, voiceChecked, voiceReady, checkVoice, saveSettings, voiceStatus, voiceError],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -346,18 +361,17 @@ function aheadOf(i: number, list: string[], paragraphs: number[]) {
 }
 
 function describeVoiceError(e: unknown): string {
-  const err = e as { code?: string; message?: string } | null;
-  if (err?.code === 'E_MEMORY') {
-    return 'Cobra paused: this phone ran low on memory on this sentence, so Cobra stopped before iOS could close the app. Tap play to try again.';
-  }
-  const detail = err?.message ? ` (${err.message})` : '';
+  const message = (e as { message?: string } | null)?.message;
+  const detail = message ? ` (${message})` : '';
   return `Cobra couldn't read this sentence${detail}. Tap play to try again.`;
 }
 
-/** Keep only today's settings fields (older builds saved phone-voice choices). */
+/** Keep only today's settings fields (older builds saved others). */
 function pick(o: Partial<Settings> & Record<string, unknown>): Partial<Settings> {
   const out: Partial<Settings> = {};
   if (typeof o.rate === 'number') out.rate = o.rate;
+  if (typeof o.modelId === 'string') out.modelId = modelById(o.modelId).id;
+  if (o.voices && typeof o.voices === 'object') out.voices = o.voices;
   return out;
 }
 

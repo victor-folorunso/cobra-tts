@@ -1,44 +1,31 @@
 import { requireOptionalNativeModule } from 'expo-modules-core';
 
-type LoadResult = { speakers: string[]; customVoice: boolean };
-type SynthResult = { audioMs: number; computeMs: number; frames: number; frameLimit: number; lowestMB: number; mlxPeakMB: number };
-/** The flight record of the sentence Cobra was making when iOS closed it (older builds: no stage). */
-export type SpeakCrash = {
-  speaker: string;
-  narration: boolean;
+/** Which speech engine a model folder is for. */
+export type EngineKind = 'kokoro' | 'phonon';
+
+/** The sentence being made when the app was closed. Builds before 8 saved no model or heat. */
+export type SpeakRecord = {
+  model?: EngineKind;
+  voice?: string;
   chars: number;
   start: string;
-  frameLimit: number;
+  /** Cobra was minimized or the phone locked */
+  background?: boolean;
   availableMB: number;
   at: number;
-  stage?: 'starting' | 'generating' | 'decoding';
-  frame?: number;
-  of?: number;
-  startMB?: number;
-  lowestMB?: number;
-  mlxActiveMB?: number;
-  mlxPeakMB?: number;
-  elapsedMs?: number;
 };
-/** Memory figures from the last sentence that finished or was stopped. */
-export type SpeakStats = SpeakCrash & {
-  frames: number;
-  computeMs: number;
-  stoppedAt?: 'generating' | 'decoding';
-  /** the small-step decoder failed with this MLX message (the one-pass decoder was used) */
-  decoderError?: string;
-  /** the sentence failed with this MLX message */
-  error?: string;
-};
-export type LoadReport = { stage: 'loading' | 'ready' | 'failed'; availableMB: number; mlxActiveMB: number; mlxPeakMB: number; at: number };
+/** A finished sentence. */
+export type SpeakStats = SpeakRecord & { audioMs: number; computeMs: number; heat?: string };
+export type LoadReport = { model?: EngineKind; stage: 'loading' | 'ready' | 'failed'; availableMB: number; at: number };
 
 type CobraVoiceNative = {
   isSupported(): boolean;
   deviceMemoryMB(): number;
   availableMemoryMB(): number;
-  isLoaded(): boolean;
+  /** is the model in this folder in memory? */
+  isLoaded(path: string): boolean;
   lastLoadReport(): LoadReport | null;
-  lastSpeakCrash(): SpeakCrash | null;
+  lastSpeakCrash(): SpeakRecord | null;
   clearSpeakCrash(): void;
   lastSpeakStats(): SpeakStats | null;
   excludeFromBackup(path: string): boolean;
@@ -46,11 +33,16 @@ type CobraVoiceNative = {
   readLog(): string;
   clearLog(): void;
   log(message: string): void;
-  /** Settings > Reset: stop the sentence being made, unload the voice, forget crash records */
+  /** Settings > Reset: drop waiting sentences, unload the voice, forget crash records */
   reset(): Promise<void>;
-  load(path: string): Promise<LoadResult>;
+  /** checks a downloaded model .zip and unpacks it into a folder */
+  unpack(zip: string, folder: string, sha256: string): Promise<void>;
+  /** loads a model ahead of time; synthesize also does it when needed */
+  load(kind: EngineKind, path: string): Promise<{ voices: string[] }>;
   unload(): Promise<void>;
-  synthesize(text: string, speaker: string, instruct: string | null, outPath: string): Promise<SynthResult>;
+  /** keeps the folder of finished sentences under a size, oldest deleted first */
+  trimAudio(folder: string, limitMB: number): Promise<void>;
+  synthesize(kind: EngineKind, path: string, voice: string, text: string, outPath: string): Promise<SpeakStats>;
 };
 
 /** null on web, Android (for now) and the iOS simulator. */

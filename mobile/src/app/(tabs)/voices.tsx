@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { Glass } from '@/components/glass';
@@ -11,34 +11,48 @@ import {
   currentDownload,
   deleteModel,
   isDownloaded,
-  MODEL,
+  modelById,
+  MODELS,
+  sizeText,
   startDownload,
   subscribeDownload,
-  totalBytes,
+  voiceOf,
   type DownloadState,
+  type Voice,
+  type VoiceGroup,
   type VoiceModel,
 } from '@/lib/models';
 import { clearLog, readLog } from '@/lib/log';
-import { createNeuralEngine, voiceStats } from '@/lib/neural';
+import { cobraVoice, type SpeedResult } from '@/lib/neural';
 import { usePlayer } from '@/state/player';
 
-import { CobraVoice, neuralAvailable, type LoadReport, type SpeakCrash, type SpeakStats } from '../../../modules/cobra-voice';
+import { CobraVoice, neuralAvailable, type LoadReport, type SpeakRecord } from '../../../modules/cobra-voice';
 
-const TEST_LINE = "Hi, I'm Cobra. I read your books, articles and notes out loud, right here on your phone, even with no internet.";
+const testLine = (v: Voice) =>
+  v.group === 'Characters'
+    ? `${v.name}, at your service. Shall I read to you?`
+    : `Hi, I'm ${v.name}. I can read your books, articles and notes out loud, even with no internet.`;
+
+const GROUPS: { name: VoiceGroup; mark: string }[] = [
+  { name: 'United States', mark: '🇺🇸' },
+  { name: 'United Kingdom', mark: '🇬🇧' },
+  { name: 'Characters', mark: '🎭' },
+];
 
 export default function Voices() {
-  const { settings, refreshVoice, voiceReady } = usePlayer();
+  const { settings, refreshVoice, voiceReady, playing, pause, chooseVoice } = usePlayer();
   const supported = neuralAvailable();
-  const memMB = supported ? CobraVoice!.deviceMemoryMB() : 0;
+  const model = modelById(settings.modelId);
+  const voice = voiceOf(model, settings.voices[model.id]);
   const [downloaded, setDownloaded] = useState<Record<string, boolean>>({});
   const [dl, setDl] = useState<DownloadState>(currentDownload());
-  const [testing, setTesting] = useState(false);
+  /** voice being tried out */
+  const [trying, setTrying] = useState<string | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
-  const [speed, setSpeed] = useState<number | null>(null);
+  const [speed, setSpeed] = useState<SpeedResult | null>(null);
+  const [speedProgress, setSpeedProgress] = useState<number | null>(null);
   const [report, setReport] = useState<LoadReport | null>(() => (supported ? CobraVoice!.lastLoadReport() : null));
-  const [crash, setCrash] = useState<SpeakCrash | null>(() => (supported ? CobraVoice!.lastSpeakCrash() : null));
-  const [freeMB, setFreeMB] = useState(() => (supported ? CobraVoice!.availableMemoryMB() : 0));
-  const [lastSpeak, setLastSpeak] = useState<SpeakStats | null>(() => (supported ? CobraVoice!.lastSpeakStats() : null));
+  const [crash, setCrash] = useState<SpeakRecord | null>(() => (supported ? CobraVoice!.lastSpeakCrash() : null));
   const [logNote, setLogNote] = useState<string | null>(null);
   const [logLines, setLogLines] = useState(() => countLines(readLog()));
 
@@ -46,22 +60,16 @@ export default function Voices() {
   useEffect(() => {
     if (!supported) return;
     refreshDownloaded();
-    const l = (s: { audioMs: number; computeMs: number }) => setSpeed(s.audioMs / s.computeMs);
-    voiceStats.listeners.add(l);
     const t = setInterval(() => {
-      setFreeMB(CobraVoice!.availableMemoryMB());
       setReport(CobraVoice!.lastLoadReport());
-      setLastSpeak(CobraVoice!.lastSpeakStats());
       setLogLines(countLines(readLog()));
     }, 2000);
-    return () => {
-      voiceStats.listeners.delete(l);
-      clearInterval(t);
-    };
+    return () => clearInterval(t);
   }, [supported]);
 
   async function refreshDownloaded() {
-    setDownloaded({ [MODEL.id]: await isDownloaded(MODEL) });
+    const found = await Promise.all(MODELS.map(async (m) => [m.id, await isDownloaded(m)] as const));
+    setDownloaded(Object.fromEntries(found));
   }
 
   async function get(m: VoiceModel) {
@@ -99,12 +107,16 @@ export default function Voices() {
 
   function confirmDelete(m: VoiceModel) {
     const go = async () => {
+      if (playing) pause();
+      cobraVoice.stop();
       await CobraVoice?.unload();
       await deleteModel(m);
       await refreshDownloaded();
       await refreshVoice();
     };
-    const warn = 'Cobra cannot read until you download the voice again.';
+    const warn = MODELS.some((x) => x !== m && downloaded[x.id])
+      ? 'You can download it again any time.'
+      : 'Cobra cannot read until you download a voice again.';
     if (Platform.OS === 'web') return go();
     Alert.alert(`Delete ${m.name}?`, warn, [
       { text: 'Cancel', style: 'cancel' },
@@ -112,81 +124,83 @@ export default function Voices() {
     ]);
   }
 
-  const testEngine = useRef<ReturnType<typeof createNeuralEngine> | null>(null);
-  function testVoice() {
+  function select(m: VoiceModel) {
+    if (m.id === model.id) return;
     tap();
-    setTesting(true);
+    setSpeed(null);
+    chooseVoice(m.id);
+  }
+
+  /** Picks a voice and lets it introduce itself. */
+  function tryVoice(v: Voice) {
+    tap();
     setTestError(null);
-    testEngine.current?.stop();
-    testEngine.current = createNeuralEngine();
-    testEngine.current.speak(TEST_LINE, {
+    if (playing) pause();
+    chooseVoice(model.id, v.id);
+    setTrying(v.id);
+    const done = () => setTrying((t) => (t === v.id ? null : t));
+    cobraVoice.speak(testLine(v), {
       rate: settings.rate,
-      onDone: () => setTesting(false),
+      onDone: done,
       onError: (e) => {
-        setTesting(false);
+        done();
         setTestError(e instanceof Error ? e.message : String(e));
       },
     });
   }
 
+  async function runSpeedTest() {
+    tap();
+    setTestError(null);
+    if (playing) pause();
+    setTrying(null);
+    setSpeed(null);
+    setSpeedProgress(0);
+    try {
+      await cobraVoice.speedTest((p, soFar) => {
+        setSpeedProgress(p);
+        setSpeed(soFar);
+      });
+    } catch (e) {
+      setTestError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSpeedProgress(null);
+    }
+  }
+
   if (!supported) {
     return (
-      <Screen title="Voices" subtitle="Cobra's own voice, on your phone.">
+      <Screen title="Voices" subtitle="Pick who reads to you.">
         <Glass style={styles.card}>
-          <Txt style={{ fontWeight: '700' }}>{"Cobra's voice runs in the iPhone app."}</Txt>
-          <Txt kind="dim">Open Cobra on an iPhone to download the voice and listen.</Txt>
+          <Txt style={{ fontWeight: '700' }}>{"Cobra's voices run in the iPhone app."}</Txt>
+          <Txt kind="dim">Open Cobra on an iPhone to download a voice and listen.</Txt>
         </Glass>
       </Screen>
     );
   }
 
   return (
-    <Screen title="Voices" subtitle="Cobra's own voice, on your phone.">
-      <Glass style={styles.card} tint="rgba(61,242,176,0.08)">
-        <View style={styles.head}>
-          <Icon name="sparkles" web="sparkle" size={22} color={C.accent} />
-          <Txt kind="title">Cobra Neural</Txt>
-        </View>
-        <Txt kind="dim">
-          Built on a language model and running entirely on your phone. It understands what it reads, so questions,
-          pauses and messy punctuation sound human. Works offline once downloaded.
-        </Txt>
-        <Txt kind="mono">
-          This phone: {(memMB / 1024).toFixed(1)} GB · Cobra may use {(freeMB / 1024).toFixed(2)} GB more right now
-        </Txt>
-        {lastSpeak ? (
-          <Txt kind="mono" style={{ fontSize: 12 }}>
-            Last sentence: {lastSpeak.frames} frames in {(lastSpeak.computeMs / 1000).toFixed(1)} s · lowest free {lastSpeak.lowestMB} MB · voice peak{' '}
-            {lastSpeak.mlxPeakMB} MB{lastSpeak.stoppedAt ? ` · stopped while ${lastSpeak.stoppedAt}` : ''}
-            {lastSpeak.decoderError ? ` · decoder error, used the backup decoder` : ''}
-            {lastSpeak.error ? ` · error: ${lastSpeak.error}` : ''}
-          </Txt>
-        ) : null}
-      </Glass>
-
+    <Screen title="Voices" subtitle="Pick who reads to you.">
+      <Txt kind="label">Voice model</Txt>
       {!voiceReady && !dl ? (
-        <Button label="Set up Cobra's voice" icon="arrow.down.circle.fill" webIcon="download" onPress={() => router.push('/setup')} />
+        <Button label="Set up a voice" icon="arrow.down.circle.fill" webIcon="download" onPress={() => router.push('/setup')} />
       ) : null}
 
-      {[MODEL].map((m) => {
+      {MODELS.map((m) => {
         const isDown = downloaded[m.id];
         const mine = dl && dl.modelId === m.id ? dl : null;
-        const selected = voiceReady && isDown;
-        const mayNotFit = memMB > 0 && memMB < m.minMemoryMB;
+        const selected = voiceReady && isDown && m.id === model.id;
         return (
-          <Pressable key={m.id} onLongPress={() => isDown && confirmDelete(m)} disabled={!isDown}>
+          <Pressable key={m.id} onPress={() => select(m)} onLongPress={() => confirmDelete(m)} disabled={!isDown}>
             <Glass style={styles.model} tint={selected ? 'rgba(61,242,176,0.10)' : undefined}>
               <View style={{ flex: 1, gap: 2 }}>
                 <Txt style={{ fontWeight: '800', fontSize: 17 }}>{m.name}</Txt>
                 <Txt kind="dim" style={{ fontSize: 12 }}>
                   {m.tagline}
                 </Txt>
-                {mayNotFit && !isDown ? (
-                  <Txt style={{ color: C.textDim, fontSize: 12 }}>Larger than this phone is made for. You can still try it.</Txt>
-                ) : null}
                 {isDown ? (
                   <Txt kind="dim" style={{ fontSize: 11 }}>
-                    Downloaded · hold to delete
+                    {selected ? 'Reading with this one' : 'Tap to use it'} · {m.voices.length} voices · hold to delete
                   </Txt>
                 ) : null}
                 {mine?.error ? (
@@ -205,10 +219,10 @@ export default function Voices() {
                   </Txt>
                 </Pressable>
               ) : isDown ? (
-                <Icon name="checkmark.circle.fill" web="check" size={26} color={C.accent} />
+                selected ? <Icon name="checkmark.circle.fill" web="check" size={26} color={C.accent} /> : null
               ) : (
                 <Button
-                  label={mine?.error ? 'Retry' : `Get · ${(totalBytes(m) / 1e9).toFixed(1)} GB`}
+                  label={mine?.error ? 'Retry' : `Get · ${sizeText(m)}`}
                   variant="ghost"
                   onPress={() => (dl && !dl.error && dl.modelId !== m.id ? undefined : get(m))}
                 />
@@ -218,20 +232,51 @@ export default function Voices() {
         );
       })}
 
+      {voiceReady
+        ? GROUPS.map(({ name, mark }) => {
+            const list = model.voices.filter((v) => v.group === name);
+            if (!list.length) return null;
+            const genders = name === 'Characters' ? [undefined] : (['Female', 'Male'] as const);
+            return (
+              <Glass key={name} style={styles.card}>
+                <Txt style={{ fontWeight: '800', fontSize: 17 }}>
+                  {mark} {name}
+                </Txt>
+                {genders.map((gender) => (
+                  <View key={gender ?? 'all'} style={{ gap: Space.s }}>
+                    {gender ? <Txt kind="label">{gender}</Txt> : null}
+                    <View style={styles.chips}>
+                      {list
+                        .filter((v) => v.gender === gender)
+                        .map((v) => (
+                          <Pressable
+                            key={v.id}
+                            onPress={() => tryVoice(v)}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: v.id === voice.id, busy: v.id === trying }}
+                            style={[styles.chip, v.id === voice.id && styles.chipOn]}>
+                            <Txt style={{ fontWeight: '700', color: v.id === voice.id ? C.accent : C.text }}>
+                              {v.name}
+                              {v.id === trying ? ' …' : ''}
+                            </Txt>
+                          </Pressable>
+                        ))}
+                    </View>
+                  </View>
+                ))}
+              </Glass>
+            );
+          })
+        : null}
+      {testError ? <Txt style={{ color: C.danger, textAlign: 'center' }}>{testError}</Txt> : null}
+
       {crash ? (
         <Glass style={styles.card} tint="rgba(255,107,107,0.10)">
           <Txt style={{ color: C.danger, fontWeight: '700' }}>Last time, iOS closed Cobra while it was speaking.</Txt>
           <Txt kind="mono" style={{ fontSize: 12 }}>
-            {crash.chars} characters · limit {crash.frameLimit} · free {crash.availableMB} MB
+            {crash.voice ? `${crash.model} · ${crash.voice} · ` : ''}
+            {crash.chars} characters · {crash.background ? 'minimized' : 'in front'} · free {crash.availableMB} MB
           </Txt>
-          {crash.stage ? (
-            <Txt kind="mono" style={{ fontSize: 12 }}>
-              {crash.stage}
-              {crash.stage === 'decoding' ? ` frame ${crash.frame} of ${crash.of}` : crash.stage === 'generating' ? ` frame ${crash.frame}` : ''} ·{' '}
-              {((crash.elapsedMs ?? 0) / 1000).toFixed(1)} s in · free then {crash.availableMB} MB (lowest {crash.lowestMB}, at start {crash.startMB}) · voice{' '}
-              {crash.mlxActiveMB} MB (peak {crash.mlxPeakMB})
-            </Txt>
-          ) : null}
           <Txt kind="dim" style={{ fontSize: 12 }}>
             {`“${crash.start}”`}
           </Txt>
@@ -252,21 +297,28 @@ export default function Voices() {
             {report.stage === 'loading' ? 'Last time, iOS closed Cobra while the voice was loading.' : 'The voice failed to load last time.'}
           </Txt>
           <Txt kind="mono" style={{ fontSize: 12 }}>
-            free then {report.availableMB} MB · voice used {report.mlxActiveMB} MB (peak {report.mlxPeakMB} MB)
+            {report.model ? `${report.model} · ` : ''}free then {report.availableMB} MB
           </Txt>
         </Glass>
       ) : null}
 
       {voiceReady ? (
-        <>
-          <Button label={testing ? 'Preparing the voice…' : 'Hear this voice'} icon="play.fill" webIcon="play" onPress={testVoice} />
-          {testError ? <Txt style={{ color: C.danger, textAlign: 'center' }}>{testError}</Txt> : null}
+        <Glass style={styles.card}>
+          <Txt style={{ fontWeight: '700' }}>Speed test</Txt>
+          <Txt kind="dim" style={{ fontSize: 12 }}>
+            Makes speech for one minute without playing it. Minimize Cobra halfway through to measure that too.
+          </Txt>
           {speed ? (
-            <Txt kind="dim" style={{ textAlign: 'center', fontSize: 12 }}>
-              This phone makes speech at {speed.toFixed(2)}× real time{speed < 1 ? ' — Cobra prepares sentences ahead to keep up.' : '.'}
+            <Txt kind="mono" style={{ fontSize: 12 }}>
+              In front {times(speed.front)} · minimized {times(speed.minimized)} · phone {speed.heat}
             </Txt>
           ) : null}
-        </>
+          <Button
+            label={speedProgress === null ? `Test ${model.name}` : `Testing… ${Math.round(speedProgress * 100)}%`}
+            variant="ghost"
+            onPress={() => (speedProgress === null ? runSpeedTest() : cobraVoice.stop())}
+          />
+        </Glass>
       ) : null}
 
       <Glass style={styles.card}>
@@ -289,13 +341,27 @@ export default function Voices() {
   );
 }
 
+function times(speed: number | null) {
+  return speed === null ? 'not measured' : `${speed.toFixed(1)}× playback`;
+}
+
 function countLines(text: string) {
   return text ? text.split('\n').filter((l) => l.trim()).length : 0;
 }
 
 const styles = StyleSheet.create({
   card: { padding: Space.xl, gap: Space.s },
-  head: { flexDirection: 'row', alignItems: 'center', gap: Space.s },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.s },
+  chip: {
+    paddingHorizontal: 14,
+    minHeight: 44,
+    justifyContent: 'center',
+    borderRadius: 22,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  chipOn: { borderColor: C.accent, backgroundColor: 'rgba(61,242,176,0.10)' },
   model: { flexDirection: 'row', alignItems: 'center', gap: Space.m, padding: Space.l, borderRadius: Radius.m },
   side: { alignItems: 'center', minWidth: 56 },
   bar: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.08)', marginTop: 8, overflow: 'hidden' },

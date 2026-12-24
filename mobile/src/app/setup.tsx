@@ -1,6 +1,6 @@
 import * as FS from 'expo-file-system/legacy';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -11,14 +11,17 @@ import { C, MaxWidth, Space } from '@/constants/theme';
 import {
   currentDownload,
   isDownloaded,
-  MODEL,
+  DEFAULT_MODEL,
+  modelById,
+  MODELS,
+  sizeText,
   startDownload,
   subscribeDownload,
   totalBytes,
   type DownloadState,
   type VoiceModel,
 } from '@/lib/models';
-import { createNeuralEngine } from '@/lib/neural';
+import { cobraVoice } from '@/lib/neural';
 import { usePlayer } from '@/state/player';
 
 import { neuralAvailable } from '../../modules/cobra-voice';
@@ -29,14 +32,13 @@ const WELCOME =
 type Phase = 'choose' | 'downloading' | 'preparing' | 'ready';
 
 export default function Setup() {
-  const { refreshVoice } = usePlayer();
+  const { refreshVoice, chooseVoice } = usePlayer();
   const supported = neuralAvailable();
-  const model: VoiceModel = MODEL;
   const [dl, setDl] = useState<DownloadState>(currentDownload());
+  const [model, setModel] = useState<VoiceModel>(() => modelById(currentDownload()?.modelId ?? DEFAULT_MODEL.id));
   const [phase, setPhase] = useState<Phase>(currentDownload() ? 'downloading' : 'choose');
   const [freeGB, setFreeGB] = useState<number | null>(null);
   const [speakError, setSpeakError] = useState<string | null>(null);
-  const engine = useRef<ReturnType<typeof createNeuralEngine> | null>(null);
 
   useEffect(() => subscribeDownload(setDl), []);
   useEffect(() => {
@@ -45,8 +47,9 @@ export default function Setup() {
       .catch(() => {});
   }, []);
 
+  // iOS keeps a second, prepared copy of the voice, so it needs more room than the download
   const sizeGB = totalBytes(model) / 1e9;
-  const lowSpace = freeGB !== null && freeGB < sizeGB + 0.5;
+  const lowSpace = freeGB !== null && freeGB < sizeGB * 2.5 + 0.3;
 
   async function begin() {
     tap();
@@ -57,15 +60,14 @@ export default function Setup() {
       return;
     }
     await refreshVoice();
-    introduce(model);
+    chooseVoice(model.id);
+    introduce();
   }
 
-  function introduce(m: VoiceModel) {
+  function introduce() {
     setPhase('preparing');
     setSpeakError(null);
-    engine.current?.stop();
-    engine.current = createNeuralEngine();
-    engine.current.speak(WELCOME, {
+    cobraVoice.speak(WELCOME, {
       rate: 1,
       onDone: () => setPhase('ready'),
       onError: (e) => {
@@ -74,12 +76,12 @@ export default function Setup() {
       },
     });
     // the first sentence takes a while: the voice is loading into memory
-    setTimeout(() => setPhase((p) => (p === 'preparing' ? 'ready' : p)), 45_000);
+    setTimeout(() => setPhase((p) => (p === 'preparing' ? 'ready' : p)), 90_000);
   }
 
   function finish() {
     tap();
-    engine.current?.stop();
+    if (phase === 'preparing' || phase === 'ready') cobraVoice.stop();
     router.back();
   }
 
@@ -97,24 +99,42 @@ export default function Setup() {
             Meet Cobra
           </Txt>
           <Txt kind="dim" style={{ textAlign: 'center', fontSize: 17 }}>
-            Cobra reads to you in its own natural voice. The voice lives on your phone, so it works offline and
+            Cobra reads to you in a natural voice. The voice lives on your phone, so it works offline and
             nothing you read ever leaves your device.
           </Txt>
 
           {!supported ? (
             <Glass style={styles.card}>
-              <Txt style={{ fontWeight: '700' }}>{"Cobra's voice runs in the iPhone app."}</Txt>
+              <Txt style={{ fontWeight: '700' }}>{"Cobra's voices run in the iPhone app."}</Txt>
               <Txt kind="dim">Open Cobra on an iPhone to download the voice and start listening.</Txt>
             </Glass>
           ) : phase === 'choose' ? (
             <>
-              <Glass style={styles.card} tint="rgba(61,242,176,0.08)">
-                <Txt kind="label">One quick download</Txt>
-                <Txt style={{ fontSize: 17, fontWeight: '800' }}>
-                  {model.name} · {sizeGB.toFixed(1)} GB
-                </Txt>
+              {MODELS.map((m) => (
+                <Pressable
+                  key={m.id}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: m === model }}
+                  onPress={() => {
+                    tap();
+                    setModel(m);
+                  }}>
+                  <Glass style={styles.option} tint={m === model ? 'rgba(61,242,176,0.12)' : undefined}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Txt style={{ fontSize: 17, fontWeight: '800' }}>
+                        {m.name} · {sizeText(m)}
+                      </Txt>
+                      <Txt kind="dim">
+                        {m.tagline} {m.voices.length} voices.
+                      </Txt>
+                    </View>
+                    {m === model ? <Icon name="checkmark.circle.fill" web="check" size={26} color={C.accent} /> : null}
+                  </Glass>
+                </Pressable>
+              ))}
+              <Glass style={styles.card}>
                 <Txt kind="dim">
-                  You download the voice once. After that Cobra reads anything, anywhere, with no internet and no
+                  You download it once, and can add the other one later. After that Cobra reads anything, anywhere, with no internet and no
                   limits. Wi‑Fi recommended.
                 </Txt>
                 {lowSpace ? (
@@ -123,7 +143,7 @@ export default function Setup() {
                   </Txt>
                 ) : null}
               </Glass>
-              <Button label={`Download Cobra's voice`} icon="arrow.down.circle.fill" webIcon="download" onPress={begin} />
+              <Button label={`Download ${model.name}`} icon="arrow.down.circle.fill" webIcon="download" onPress={begin} />
             </>
           ) : phase === 'downloading' ? (
             <Glass style={styles.card}>
@@ -138,7 +158,7 @@ export default function Setup() {
                     <View style={[styles.barFill, { width: `${pct}%` }]} />
                   </View>
                   <Txt kind="dim" style={{ fontSize: 13 }}>
-                    This takes a few minutes on Wi‑Fi. You can use your phone meanwhile; the download keeps going.
+                    Keep Cobra open until it finishes. If it stops, it carries on from there.
                   </Txt>
                 </>
               )}
@@ -146,7 +166,7 @@ export default function Setup() {
           ) : phase === 'preparing' ? (
             <Glass style={styles.card}>
               <Txt style={{ fontWeight: '800', fontSize: 17 }}>{"Cobra's voice is warming up…"}</Txt>
-              <Txt kind="dim">The first sentence takes a few seconds while the voice loads.</Txt>
+              <Txt kind="dim">The first time takes up to a minute while your iPhone prepares the voice. After that it is quick.</Txt>
             </Glass>
           ) : (
             <>
@@ -155,11 +175,11 @@ export default function Setup() {
                 {speakError ? (
                   <Txt style={{ color: C.danger }}>{speakError}</Txt>
                 ) : (
-                  <Txt kind="dim">Open anything from the Library and Cobra reads it in this voice.</Txt>
+                  <Txt kind="dim">Open anything from the Library and Cobra reads it in this voice. There are more voices under Voices.</Txt>
                 )}
               </Glass>
               <Button label="Start listening" icon="play.fill" webIcon="play" onPress={finish} />
-              <Pressable onPress={() => introduce(model)} hitSlop={10}>
+              <Pressable onPress={() => introduce()} hitSlop={10}>
                 <Txt kind="dim" style={{ textAlign: 'center' }}>
                   Hear it again
                 </Txt>
@@ -201,6 +221,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(61,242,176,0.35)',
   },
   card: { padding: Space.xl, gap: Space.s },
+  option: { flexDirection: 'row', alignItems: 'center', gap: Space.m, padding: Space.xl },
   bar: { height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.08)', overflow: 'hidden' },
   barFill: { height: 6, backgroundColor: C.accent },
 });

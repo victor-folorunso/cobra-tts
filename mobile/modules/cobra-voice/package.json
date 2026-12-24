@@ -1,7 +1,7 @@
 {
   "name": "cobra-voice",
-  "version": "0.1.0",
-  "description": "On-device Qwen3-TTS voice for Cobra TTS (MLX, iOS)",
+  "version": "0.2.0",
+  "description": "On-device voices for Cobra TTS (Kokoro and Phonon with Core ML, iOS)",
   "main": "index.ts",
   "license": "Apache-2.0",
   "private": true

@@ -1,11 +1,10 @@
 const { withPodfile } = require('expo/config-plugins');
 
 // React Native builds every static pod that uses a Swift package straight into
-// one shared folder. CobraVoice (MLX) and ExpoIap (OpenIAP) then both put a
-// module map with an umbrella header there, and Xcode refuses the second:
-// "Umbrella for module 'CobraVoice' already covers this directory".
-// The shared folder only matters for packages with C targets (MLX). OpenIAP is
-// pure Swift, so ExpoIap goes back to its own folder.
+// one shared folder, module map and umbrella header included. A second pod there
+// makes Xcode stop: "Umbrella for module ... already covers this directory".
+// The shared folder only matters for packages with C targets. OpenIAP is pure
+// Swift, so ExpoIap goes back to its own folder.
 const MARKER = '# cobra: ExpoIap builds in its own folder';
 
 const RUBY = `

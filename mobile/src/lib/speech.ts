@@ -1,6 +1,6 @@
 /**
- * The interface the reader talks to. Cobra has one voice engine: its own on-device
- * neural voice (lib/neural.ts). The phone's built-in voices are deliberately not used.
+ * The interface the reader talks to. Cobra has one engine for all its on-device
+ * voices (lib/neural.ts). The phone's built-in voices are deliberately not used.
  */
 /** What the voice is doing right now, so the screens never show silent, still text. */
 export type VoiceStatus = 'idle' | 'loading' | 'preparing' | 'speaking';
@@ -10,6 +10,8 @@ export interface SpeechEngine {
   name: string;
   speak(text: string, opts: { rate: number; onDone: () => void; onError: (e: unknown) => void }): void;
   stop(): void;
+  /** Sentences that come next, to be made ahead of time. */
+  prepare?(texts: string[]): void;
   /** Called on every status change; returns an unsubscribe function. */
   onStatus?(listener: (s: VoiceStatus) => void): () => void;
   /** Title shown on the lock screen and in Control Center. */

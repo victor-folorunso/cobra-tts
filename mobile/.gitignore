@@ -54,3 +54,6 @@ google-services.json.local
 
 # crash logs and other local logs
 logs/
+
+# Phonon's compiled core, downloaded by CobraVoice.podspec
+modules/cobra-voice/ios/Frameworks/

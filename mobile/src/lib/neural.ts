@@ -3,19 +3,32 @@ import * as FS from 'expo-file-system/legacy';
 
 import { CobraVoice } from '../../modules/cobra-voice';
 import { errorText, log } from '@/lib/log';
-import { MODEL, SPEAKER, modelDir } from '@/lib/models';
+import { DEFAULT_MODEL, modelDir, voiceOf, type VoiceModel } from '@/lib/models';
 import type { SpeechEngine, VoiceStatus } from '@/lib/speech';
 
 const CACHE_DIR = `${FS.cacheDirectory}cobra-audio/`;
 /** Finished sentences kept in memory (their WAVs stay on disk either way). */
 const MAX_DONE = 40;
 /** Bump when the voice's settings change, so older WAVs are not replayed. */
-const VOICE_VERSION = 'v6';
+const VOICE_VERSION = 'v7';
+/** Finished sentences on disk: the oldest go once there is more than this. */
+const CACHE_MB = 500;
+const TRIM_EVERY = 100;
 
-type Stats = { audioMs: number; computeMs: number };
-export const voiceStats = { last: null as Stats | null, listeners: new Set<(s: Stats) => void>() };
+/** How many seconds of speech the phone makes per second, in each situation. */
+export type SpeedResult = { front: number | null; minimized: number | null; heat: string };
+const SPEED_TEST_MS = 60_000;
+const SPEED_LINES = [
+  'The road out of town ran straight for a mile, then bent toward the river and the old stone bridge.',
+  'She read the letter twice, folded it, and put it back in the drawer without saying a word.',
+  'Was it worth it? Nobody could say, but they had come too far to turn around now.',
+  'In 1998 the library held 40,000 books; today it holds almost three times as many.',
+];
 
 type Job = {
+  key: string;
+  model: VoiceModel;
+  voice: string;
   text: string;
   promise: Promise<string>;
   resolve: (uri: string) => void;
@@ -24,12 +37,15 @@ type Job = {
 };
 
 /**
- * Cobra's voice: Qwen3-TTS on the phone, one standard voice. Each sentence becomes a
- * WAV file. Sentences are made one at a time (the native side can only do one): the
- * sentence being waited for always goes first, then the ones `prepare` asked for, in
- * reading order, so playback rarely has to wait.
+ * Cobra's voices, made on the phone by the model and voice last given to `use`. Each
+ * sentence becomes a WAV file. Sentences are made one at a time (the native side can only
+ * do one): the sentence being waited for always goes first, then the ones `prepare` asked
+ * for, in reading order, so playback rarely has to wait.
  */
-export function createNeuralEngine(): SpeechEngine & { prepare(texts: string[]): void } {
+function createNeuralEngine() {
+  let model = DEFAULT_MODEL;
+  let voice = voiceOf(model).id;
+  let made = 0;
   const jobs = new Map<string, Job>();
   let urgent: string | null = null;
   let wanted: string[] = [];
@@ -41,8 +57,6 @@ export function createNeuralEngine(): SpeechEngine & { prepare(texts: string[]):
   let nowPlaying = 'Cobra';
   let lockScreenSet = false;
   let playToken = 0;
-  let loaded: Promise<unknown> | null = null;
-  let isLoaded = false;
   let modeSet = false;
   let status: VoiceStatus = 'idle';
   const statusListeners = new Set<(s: VoiceStatus) => void>();
@@ -52,22 +66,9 @@ export function createNeuralEngine(): SpeechEngine & { prepare(texts: string[]):
     statusListeners.forEach((l) => l(s));
   };
 
-  const ensureLoaded = () => {
-    if (!CobraVoice) throw new Error('The Cobra voice needs the iPhone app.');
-    if (!loaded) {
-      loaded = CobraVoice.load(modelDir(MODEL));
-      loaded.then(
-        () => (isLoaded = true),
-        (e) => {
-          log(`load failed: ${errorText(e)}`);
-          loaded = null; // let the next attempt try again
-        },
-      );
-    }
-    return loaded;
-  };
+  const isLoaded = () => !!CobraVoice?.isLoaded(modelDir(model));
 
-  const key = (text: string) => `${MODEL.id}|${SPEAKER}|${VOICE_VERSION}|${text}`;
+  const key = (text: string) => `${model.id}|${voice}|${VOICE_VERSION}|${text}`;
   const short = (text: string) => JSON.stringify(text.length > 40 ? `${text.slice(0, 40)}…` : text);
 
   function job(text: string): Job {
@@ -81,20 +82,22 @@ export function createNeuralEngine(): SpeechEngine & { prepare(texts: string[]):
       reject = rej;
     });
     promise.catch(() => {}); // a prepared sentence nobody plays must not warn
-    const j: Job = { text, promise, resolve, reject, state: 'queued' };
+    const j: Job = { key: k, model, voice, text, promise, resolve, reject, state: 'queued' };
     jobs.set(k, j);
     return j;
   }
 
-  async function make(text: string) {
-    await ensureLoaded();
-    await FS.makeDirectoryAsync(CACHE_DIR, { intermediates: true }).catch(() => {});
-    const out = `${CACHE_DIR}${hash(key(text))}.wav`;
+  async function make(j: Job) {
+    if (!CobraVoice) throw new Error('The Cobra voices need the iPhone app.');
+    const out = `${CACHE_DIR}${hash(j.key)}.wav`;
     const info = await FS.getInfoAsync(out);
     if (info.exists) return out;
-    const stats = await CobraVoice!.synthesize(text, SPEAKER, null, out);
-    voiceStats.last = stats;
-    voiceStats.listeners.forEach((l) => l(stats));
+    await FS.makeDirectoryAsync(CACHE_DIR, { intermediates: true }).catch(() => {});
+    const dir = modelDir(j.model);
+    if (!CobraVoice.isLoaded(dir)) await CobraVoice.load(j.model.id, dir);
+    if (status === 'loading') setStatus('preparing');
+    await CobraVoice.synthesize(j.model.id, dir, j.voice, j.text, out);
+    if (++made % TRIM_EVERY === 0) CobraVoice.trimAudio(CACHE_DIR, CACHE_MB).catch(() => {});
     return out;
   }
 
@@ -105,14 +108,14 @@ export function createNeuralEngine(): SpeechEngine & { prepare(texts: string[]):
     if (!next) return;
     running = true;
     next.state = 'running';
-    make(next.text)
+    make(next)
       .then(
         (uri) => {
           next.state = 'done';
           next.resolve(uri);
         },
         (e) => {
-          jobs.delete(key(next.text)); // so a later try makes it again
+          jobs.delete(next.key); // so a later try makes it again
           next.reject(e);
         },
       )
@@ -176,9 +179,74 @@ export function createNeuralEngine(): SpeechEngine & { prepare(texts: string[]):
     }
   }
 
+  /** Stops the sound and forgets every sentence still waiting to be made. */
+  function halt() {
+    playToken++;
+    urgent = null;
+    wanted = [];
+    player?.pause();
+    trim();
+    setStatus('idle');
+  }
+
+  async function startAudio() {
+    if (modeSet) return;
+    await setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: 'doNotMix' });
+    modeSet = true;
+  }
+
   return {
-    id: `neural:${MODEL.id}`,
-    setNowPlaying(title) {
+    id: 'cobra',
+    name: 'Cobra',
+    /** Reads with this model and voice from now on. */
+    use(nextModel: VoiceModel, nextVoice: string) {
+      if (nextModel.id === model.id && nextVoice === voice) return;
+      halt();
+      model = nextModel;
+      voice = nextVoice;
+      log(`voice: ${model.name} · ${voice}`);
+    },
+    /** Loads the model before it is needed, so the first sentence starts sooner. */
+    async warm() {
+      if (!CobraVoice) return;
+      CobraVoice.trimAudio(CACHE_DIR, CACHE_MB).catch(() => {});
+      if (!isLoaded()) await CobraVoice.load(model.id, modelDir(model));
+    },
+    /** Makes speech for a minute without saving it, while the app may be minimized. */
+    async speedTest(onProgress: (p: number, soFar: SpeedResult) => void): Promise<SpeedResult | null> {
+      if (!CobraVoice) return null;
+      halt();
+      const my = playToken;
+      const dir = modelDir(model);
+      const out = `${FS.cacheDirectory}cobra-speed-test.wav`;
+      const sums = { front: { audio: 0, compute: 0 }, minimized: { audio: 0, compute: 0 } };
+      const speed = (s: { audio: number; compute: number }) => (s.compute ? s.audio / s.compute : null);
+      let heat = 'cool';
+      const result = (): SpeedResult => ({ front: speed(sums.front), minimized: speed(sums.minimized), heat });
+      log(`speed test started: ${model.name} · ${voice}`);
+      await startAudio();
+      play(await silence(), true, my, 1, null); // keeps the app awake when minimized
+      try {
+        await CobraVoice.load(model.id, dir);
+        const start = Date.now();
+        for (let i = 0; Date.now() - start < SPEED_TEST_MS; i++) {
+          const st = await CobraVoice.synthesize(model.id, dir, voice, SPEED_LINES[i % SPEED_LINES.length], out);
+          if (my !== playToken) return null;
+          const sum = st.background ? sums.minimized : sums.front;
+          sum.audio += st.audioMs;
+          sum.compute += st.computeMs;
+          heat = st.heat ?? heat;
+          onProgress(Math.min(1, (Date.now() - start) / SPEED_TEST_MS), result());
+        }
+        const r = result();
+        log(`speed test: in front ${r.front?.toFixed(1) ?? '-'}x · minimized ${r.minimized?.toFixed(1) ?? '-'}x · phone ${r.heat}`);
+        return r;
+      } finally {
+        if (my === playToken) player?.pause();
+        FS.deleteAsync(out, { idempotent: true }).catch(() => {});
+      }
+    },
+    setNowPlaying(title: string) {
       nowPlaying = title;
       if (lockScreenSet) player?.updateLockScreenMetadata({ title, artist: 'Cobra' });
     },
@@ -192,12 +260,9 @@ export function createNeuralEngine(): SpeechEngine & { prepare(texts: string[]):
       player?.pause();
       setStatus('idle');
       await CobraVoice?.reset();
-      loaded = null;
-      isLoaded = false;
       await FS.deleteAsync(CACHE_DIR, { idempotent: true }).catch(() => {});
     },
-    name: MODEL.name,
-    prepare(texts) {
+    prepare(texts: string[]) {
       wanted = texts;
       for (const t of texts) job(t);
       trim();
@@ -205,12 +270,14 @@ export function createNeuralEngine(): SpeechEngine & { prepare(texts: string[]):
       if (queued) log(`prepare ${texts.length} ahead (${queued} still to make)`);
       pump();
     },
-    onStatus(listener) {
+    onStatus(listener: (s: VoiceStatus) => void) {
       statusListeners.add(listener);
       listener(status);
-      return () => statusListeners.delete(listener);
+      return () => {
+        statusListeners.delete(listener);
+      };
     },
-    speak(text, { rate, onDone, onError }) {
+    speak(text: string, { rate, onDone, onError }: Parameters<SpeechEngine['speak']>[1]) {
       const my = ++playToken;
       const asked = Date.now();
       const j = job(text);
@@ -221,16 +288,12 @@ export function createNeuralEngine(): SpeechEngine & { prepare(texts: string[]):
       // (cached sentences start in a few ms; no flash of "Preparing").
       const waiting = setTimeout(async () => {
         if (my !== playToken) return;
-        setStatus(isLoaded ? 'preparing' : 'loading');
+        setStatus(isLoaded() ? 'preparing' : 'loading');
         const quiet = await silence().catch(() => null);
         if (quiet && my === playToken && j.state !== 'done') play(quiet, true, my, 1, null);
-        loaded?.then(() => my === playToken && status === 'loading' && setStatus('preparing'));
       }, 250);
       (async () => {
-        if (!modeSet) {
-          await setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: 'doNotMix' });
-          modeSet = true;
-        }
+        await startAudio();
         const uri = await j.promise;
         clearTimeout(waiting);
         if (my !== playToken) return;
@@ -255,6 +318,9 @@ export function createNeuralEngine(): SpeechEngine & { prepare(texts: string[]):
     },
   };
 }
+
+/** One engine for the whole app: reading, trying a voice and the speed test never overlap. */
+export const cobraVoice = createNeuralEngine();
 
 let silenceUri: Promise<string> | null = null;
 /** A one-second silent WAV (8 kHz, 8-bit), written once. */

@@ -23,7 +23,7 @@ export function VoiceStatusLine({ status, playing, detail }: { status: VoiceStat
         <Txt style={styles.text}>{text}</Txt>
         {detail && status === 'loading' ? (
           <Txt kind="dim" style={styles.detail}>
-            The first sentence after opening Cobra takes up to half a minute.
+            The very first time takes up to a minute. After that it is quick.
           </Txt>
         ) : null}
       </View>
