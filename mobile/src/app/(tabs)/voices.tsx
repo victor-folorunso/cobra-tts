@@ -325,7 +325,7 @@ export default function Voices() {
         <Txt style={{ fontWeight: '700' }}>Diagnostic log</Txt>
         <Txt kind="dim" style={{ fontSize: 12 }}>
           What Cobra did, step by step: loading, each sentence, memory, errors. Copy it and paste it into your message when
-          something goes wrong. {logLines} lines.
+          something goes wrong. It includes the first words of each sentence, so clear it first if that is private. {logLines} lines.
         </Txt>
         <View style={{ flexDirection: 'row', gap: Space.s }}>
           <Button label="Copy log" icon="doc.on.doc" webIcon="copy" onPress={copyLog} />

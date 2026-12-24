@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import Foundation
 import os
+import PDFKit
 import UIKit
 
 /// Cobra's diagnostic log: one plain-text file the owner can copy from the app and paste
@@ -240,6 +241,22 @@ public class CobraVoiceModule: Module {
         return true
       } catch {
         return false
+      }
+    }
+
+    /// The text of each page of a PDF, as iOS reads it (scanned pages come back empty).
+    AsyncFunction("pdfPages") { (path: String, promise: Promise) in
+      DispatchQueue.global(qos: .userInitiated).async {
+        guard let pdf = PDFDocument(url: Self.fileURL(path)) else {
+          promise.reject("E_PDF", "This PDF could not be opened. The file may be damaged.")
+          return
+        }
+        if pdf.isLocked {
+          promise.reject("E_PDF", "This PDF is locked with a password. Save a copy without the password and open that.")
+          return
+        }
+        let pages = (0..<pdf.pageCount).map { i in autoreleasepool { pdf.page(at: i)?.string ?? "" } }
+        promise.resolve(pages)
       }
     }
 

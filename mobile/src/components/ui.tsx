@@ -127,6 +127,7 @@ export function Button({
   const accent = variant === 'accent';
   return (
     <Pressable
+      accessibilityRole="button"
       onPress={() => {
         tap();
         onPress();

@@ -8,12 +8,14 @@ import { ActivityIndicator, Alert, Linking, Platform, Pressable, StyleSheet, Vie
 import { Glass } from '@/components/glass';
 import { Button, Icon, Screen, tap, Txt } from '@/components/ui';
 import { C, Radius, Space } from '@/constants/theme';
-import { subscribeTips, tip } from '@/lib/tips';
+import { startTips, subscribeTips, tip, TIPS, type TipState } from '@/lib/tips';
 import { usePlayer } from '@/state/player';
 
 const FEEDBACK_EMAIL = 'victorfolorunsoofficial@gmail.com';
 /** Cobra's open-source repository. */
 const REPO_URL = 'https://github.com/victor-folorunso/cobra-tts';
+const PRIVACY_URL = 'https://victor-folorunso.github.io/apps/cobratts/privacy/';
+const CREDITS_URL = `${REPO_URL}/blob/main/mobile/modules/cobra-voice/ios/NOTICE.md`;
 const MIN_SPEED = 0.5;
 const MAX_SPEED = 3;
 
@@ -31,11 +33,12 @@ export default function Settings() {
   // the value under the finger while sliding; the saved rate otherwise
   const [dragging, setDragging] = useState<number | null>(null);
   const speed = dragging ?? settings.rate;
-  const [tips, setTips] = useState<Parameters<Parameters<typeof subscribeTips>[0]>[0] | null>(null);
+  const [tips, setTips] = useState<TipState | null>(null);
   const [resetting, setResetting] = useState(false);
   const [resetDone, setResetDone] = useState(false);
 
   useEffect(() => subscribeTips(setTips), []);
+  const thanked = TIPS.find((t) => t.sku === tips?.thanks);
 
   function confirmReset() {
     const go = async () => {
@@ -59,10 +62,16 @@ export default function Settings() {
     );
   }
 
-  function sendFeedback() {
-    const body = encodeURIComponent(`\n\n---\n${deviceInfo()}`);
-    Linking.openURL(`mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent('Cobra TTS feedback')}&body=${body}`).catch(() => {});
+  /** Opens the person's own mail app; without one, copies the address instead. */
+  function email(subject: string, body: string) {
+    Linking.openURL(`mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`).catch(async () => {
+      await Clipboard.setStringAsync(FEEDBACK_EMAIL);
+      Alert.alert('No mail app found', `The address was copied, so you can write from anywhere: ${FEEDBACK_EMAIL}`);
+    });
   }
+
+  const sendFeedback = () => email('Cobra TTS feedback', `\n\n---\n${deviceInfo()}`);
+  const askForThanks = (name: string) => email(`Cobra: ${name}`, 'Hi Victor, I just supported Cobra.\n\nMy name: ');
 
   return (
     <Screen title="Settings">
@@ -111,34 +120,58 @@ export default function Settings() {
           Cobra is free, with no ads and no account, and it always will be. If it helps you, a tip keeps it going. Tips
           unlock nothing extra.
         </Txt>
-        {tips && tips.products.length ? (
-          <View style={{ flexDirection: 'row', gap: Space.s, flexWrap: 'wrap' }}>
-            {tips.products.map((p) => (
-              <Pressable
-                key={p.id}
-                disabled={!!tips.busy}
-                onPress={() => {
-                  tap();
-                  tip(p.id);
-                }}
-                style={({ pressed }) => [styles.tip, pressed && { opacity: 0.7 }]}>
-                {tips.busy === p.id ? (
-                  <ActivityIndicator color={C.accentInk} />
-                ) : (
-                  <>
-                    <Txt style={{ fontWeight: '800', color: C.accentInk }}>{p.displayPrice}</Txt>
-                    <Txt style={{ fontSize: 11, color: C.accentInk }}>{p.displayName || p.title}</Txt>
-                  </>
-                )}
-              </Pressable>
-            ))}
+        {TIPS.map((t) => {
+          const price = tips?.products.find((p) => p.id === t.sku)?.displayPrice;
+          return (
+            <Pressable
+              key={t.sku}
+              accessibilityRole="button"
+              disabled={!price || !!tips?.busy}
+              onPress={() => {
+                tap();
+                tip(t.sku);
+              }}
+              style={({ pressed }) => [styles.tip, pressed && { opacity: 0.7 }]}>
+              <Txt style={{ flex: 1, fontWeight: '700' }}>{t.name}</Txt>
+              {price ? (
+                <View style={styles.price}>
+                  {tips?.busy === t.sku ? (
+                    <ActivityIndicator size="small" color={C.accentInk} />
+                  ) : (
+                    <Txt style={{ fontWeight: '800', color: C.accentInk }}>{price}</Txt>
+                  )}
+                </View>
+              ) : null}
+            </Pressable>
+          );
+        })}
+        {tips && !tips.products.length ? (
+          tips.loading ? (
+            <Txt kind="dim" style={{ fontSize: 12 }}>
+              Getting prices from the App Store…
+            </Txt>
+          ) : (
+            <Pressable accessibilityRole="button" hitSlop={10} onPress={() => startTips()}>
+              <Txt kind="dim" style={{ fontSize: 12 }}>
+                The App Store did not send the prices. <Txt style={styles.link}>Try again</Txt>
+              </Txt>
+            </Pressable>
+          )
+        ) : null}
+        {thanked ? (
+          <View style={{ gap: Space.s }}>
+            <Txt style={{ color: C.accent, fontWeight: '700' }}>Thank you! That means a lot.</Txt>
+            {thanked.personal ? (
+              <>
+                <Txt kind="dim">
+                  Would you like a personal thank-you email from Victor? Send a short email and he will reply to that address. This is
+                  optional.
+                </Txt>
+                <Button label="Get a thank-you email" icon="envelope.fill" webIcon="mail" onPress={() => askForThanks(thanked.name)} />
+              </>
+            ) : null}
           </View>
-        ) : (
-          <Txt kind="dim" style={{ fontSize: 12 }}>
-            Tips are not available on this phone right now.
-          </Txt>
-        )}
-        {tips?.thanks ? <Txt style={{ color: C.accent, fontWeight: '700' }}>Thank you! That means a lot.</Txt> : null}
+        ) : null}
         {tips?.error ? <Txt style={{ color: C.danger, fontSize: 12 }}>{tips.error}</Txt> : null}
       </Glass>
 
@@ -197,6 +230,14 @@ export default function Settings() {
           account and no tracking.
         </Txt>
         <Txt kind="mono">{deviceInfo()}</Txt>
+        <View style={{ flexDirection: 'row', gap: Space.xl, marginTop: Space.s }}>
+          <Pressable accessibilityRole="link" hitSlop={10} onPress={() => Linking.openURL(PRIVACY_URL).catch(() => {})}>
+            <Txt style={styles.link}>Privacy policy</Txt>
+          </Pressable>
+          <Pressable accessibilityRole="link" hitSlop={10} onPress={() => Linking.openURL(CREDITS_URL).catch(() => {})}>
+            <Txt style={styles.link}>Credits and licences</Txt>
+          </Pressable>
+        </View>
       </Glass>
     </Screen>
   );
@@ -226,7 +267,18 @@ function Row({ icon, web, title, detail, onPress }: { icon: string; web: string;
 const styles = StyleSheet.create({
   speedCard: { padding: Space.l, gap: Space.s, borderRadius: Radius.m },
   speedHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  tip: { backgroundColor: C.accent, borderRadius: Radius.m, paddingHorizontal: 16, paddingVertical: 10, alignItems: 'center', minWidth: 90 },
+  tip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Space.m,
+    minHeight: 52,
+    paddingLeft: Space.l,
+    paddingRight: Space.s,
+    borderRadius: Radius.m,
+    backgroundColor: 'rgba(61,242,176,0.10)',
+  },
+  price: { backgroundColor: C.accent, borderRadius: Radius.m, paddingHorizontal: 14, minHeight: 36, minWidth: 76, alignItems: 'center', justifyContent: 'center' },
+  link: { color: C.accent, fontWeight: '700', fontSize: 13 },
   group: { borderRadius: Radius.m },
   row: { flexDirection: 'row', alignItems: 'center', gap: Space.m, padding: Space.l },
   rowIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: 'rgba(61,242,176,0.12)', alignItems: 'center', justifyContent: 'center' },

@@ -94,13 +94,15 @@ export default function Listen() {
           </Glass>
         ) : null}
         <Glass radius={Radius.l} strong style={styles.controls}>
-          <Pressable onPress={() => setRate(nextSpeed)} style={styles.speed} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Speed ${settings.rate} times`} onPress={() => setRate(nextSpeed)} style={styles.speed} hitSlop={8}>
             <Txt style={{ fontWeight: '800', color: C.accent }}>{settings.rate}×</Txt>
           </Pressable>
-          <Pressable onPress={() => skip(-1)} hitSlop={10} style={styles.ctrl}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Previous sentence" onPress={() => skip(-1)} hitSlop={10} style={styles.ctrl}>
             <Icon name="backward.fill" web="back" size={22} />
           </Pressable>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={playing ? 'Pause' : 'Play'}
             onPress={() => {
               tap();
               toggle();
@@ -108,10 +110,10 @@ export default function Listen() {
             style={styles.playBig}>
             <Icon name={playing ? 'pause.fill' : 'play.fill'} web={playing ? 'pause' : 'play'} size={28} color={C.accentInk} />
           </Pressable>
-          <Pressable onPress={() => skip(1)} hitSlop={10} style={styles.ctrl}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Next sentence" onPress={() => skip(1)} hitSlop={10} style={styles.ctrl}>
             <Icon name="forward.fill" web="forward" size={22} />
           </Pressable>
-          <Pressable onPress={() => router.navigate('/voices')} style={styles.speed} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Change voice" onPress={() => router.navigate('/voices')} style={styles.speed} hitSlop={8}>
             <Icon name="person.wave.2.fill" web="sparkle" size={20} color={C.textDim} />
           </Pressable>
         </Glass>

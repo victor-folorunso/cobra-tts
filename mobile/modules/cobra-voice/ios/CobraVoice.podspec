@@ -34,7 +34,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'CoreML', 'CoreVideo', 'Accelerate', 'NaturalLanguage', 'Metal', 'QuartzCore', 'IOSurface', 'AVFoundation'
+  s.frameworks = 'CoreML', 'CoreVideo', 'Accelerate', 'NaturalLanguage', 'Metal', 'QuartzCore', 'IOSurface', 'AVFoundation', 'PDFKit'
   s.vendored_frameworks = 'Frameworks/PhononCore.xcframework'
 
   # (not '**/*': that would pick up the headers inside Frameworks)

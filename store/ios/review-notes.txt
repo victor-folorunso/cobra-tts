@@ -1,0 +1,22 @@
+Cobra reads the user's own documents aloud with speech models that run on the iPhone. There is no account, so no sign-in is needed.
+
+HOW TO TEST
+1. Open Cobra. Tap "Get Cobra's voice to start listening" at the top of Library (or press play on "Welcome to Cobra").
+2. Pick a voice model and tap Download. Phonon is the quicker one: 96 MB. Kokoro is 326 MB. The size is shown before anything is downloaded. Please use Wi-Fi and keep the app open.
+3. The first time, the iPhone takes up to a minute to prepare the voice. Then Cobra introduces itself.
+4. In Library, open "Welcome to Cobra", a PDF, an EPUB or a text file, or tap Paste. Press play.
+5. Voices: tap a name to hear it and use it.
+
+DOWNLOADS
+The app downloads voice model data only (Core ML models, voice files and pronunciation dictionaries) from Hugging Face and GitHub. It downloads no code and no features.
+
+BACKGROUND AUDIO
+Cobra keeps reading when the phone is locked or another app is open, with lock screen controls. This is why the audio background mode is on.
+
+IN-APP PURCHASES
+Settings > Support Cobra has four optional tips (consumables). They unlock nothing: every feature is free for everyone. After the two larger tips the app offers a button that opens the user's own mail app, in case they want a personal thank-you email. This is optional, and the app itself collects no email address.
+
+PRIVACY
+Documents stay on the phone. The app has no analytics, no ads and no server.
+
+The app needs a real device: the speech models do not run in the iOS Simulator.

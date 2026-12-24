@@ -31,6 +31,8 @@ export function MiniPlayer({ bare }: { bare?: boolean }) {
       </View>
       <Pressable
         hitSlop={12}
+        accessibilityRole="button"
+        accessibilityLabel={playing ? 'Pause' : 'Play'}
         onPress={() => {
           tap();
           toggle();

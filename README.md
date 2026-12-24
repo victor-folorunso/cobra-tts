@@ -1,6 +1,6 @@
 # Cobra TTS
 
-A free, open-source reader that speaks. Cobra reads your books, articles and notes aloud **on your phone** — no account, no internet once the voice is downloaded, no limits.
+A free, open-source reader that speaks. Cobra reads your books, PDFs, articles and notes aloud **on your phone** — no account, no internet once the voice is downloaded, no limits.
 
 - **Voices**, running on-device with Core ML. Pick a model, then a voice from the United States or the United Kingdom:
   - [Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), through [kokoro-coreml](https://github.com/mattmireles/kokoro-coreml) and [MisakiSwift](https://github.com/mattmireles/MisakiSwift) (Apache-2.0).

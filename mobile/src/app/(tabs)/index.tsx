@@ -122,7 +122,10 @@ export default function Library() {
               await open(doc, voiceReady);
               router.navigate('/listen');
             }}
-            onLongPress={() => confirmRemove(doc)}>
+            onLongPress={() => confirmRemove(doc)}
+            accessibilityRole="button"
+            accessibilityActions={[{ name: 'delete', label: 'Remove from library' }]}
+            onAccessibilityAction={() => confirmRemove(doc)}>
             {({ pressed }) => (
               <Glass style={[styles.card, pressed && { transform: [{ scale: 0.985 }] }]} tint={active ? 'rgba(61,242,176,0.10)' : undefined}>
                 <View style={[styles.badge, active && { backgroundColor: C.accent }]}>
@@ -152,7 +155,7 @@ export default function Library() {
 }
 
 function kindLabel(kind: Doc['kind']) {
-  return { text: 'Text', markdown: 'Markdown', html: 'Web page', epub: 'EPUB book', pasted: 'Pasted', sample: 'Guide' }[kind];
+  return { text: 'Text', markdown: 'Markdown', html: 'Web page', epub: 'EPUB book', pdf: 'PDF', pasted: 'Pasted', sample: 'Guide' }[kind];
 }
 
 const styles = StyleSheet.create({

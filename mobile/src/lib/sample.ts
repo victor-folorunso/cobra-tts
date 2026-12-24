@@ -1,7 +1,7 @@
 export const SAMPLE_TITLE = 'Welcome to Cobra';
 
 /** Bump when the text changes, so phones that already have the sample get the new one. */
-export const SAMPLE_VERSION = 4;
+export const SAMPLE_VERSION = 5;
 
 // Deliberately messy in places (a PDF-style line break, a run-on sentence) to show the voice copes.
 export const SAMPLE_TEXT = `Welcome to Cobra, a reader that speaks.
@@ -13,4 +13,4 @@ tion is missing, like in this long run-on sentence that never seems to stop and 
 
 Want someone else to read? Open Voices to switch between two voice models, with voices from the United States and the United Kingdom.
 
-Open a book or article from the Library to start. Cobra reads text, Markdown, web pages and EPUB books.`;
+Open a book or article from the Library to start. Cobra reads PDFs, EPUB books, web pages, Markdown and plain text.`;

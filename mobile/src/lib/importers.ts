@@ -5,12 +5,14 @@ import { Platform } from 'react-native';
 
 import type { DocKind } from '@/lib/library';
 
+import { CobraVoice } from '../../modules/cobra-voice';
+
 export type Imported = { title: string; kind: DocKind; text: string };
 
 /** Opens the system file picker and turns the chosen file into plain text. */
 export async function pickAndImport(): Promise<Imported | null> {
   const res = await DocumentPicker.getDocumentAsync({
-    type: ['text/plain', 'text/markdown', 'text/html', 'application/epub+zip', 'application/xhtml+xml', '*/*'],
+    type: ['application/pdf', 'application/epub+zip', 'text/plain', 'text/markdown', 'text/html', 'application/xhtml+xml', '*/*'],
     copyToCacheDirectory: true,
     multiple: false,
   });
@@ -19,15 +21,61 @@ export async function pickAndImport(): Promise<Imported | null> {
   const name = asset.name ?? 'Untitled';
   const ext = name.split('.').pop()?.toLowerCase() ?? '';
   const title = name.replace(/\.[^.]+$/, '');
-
-  if (ext === 'epub') return { title, kind: 'epub', text: await epubToText(await readBytes(asset.uri)) };
-  if (ext === 'pdf') {
-    throw new Error('PDF reading arrives in the next build. For now, open .txt, .md, .html or .epub files.');
+  const { kind, text } = await readFile(asset.uri, ext);
+  if (!/[\p{L}\p{N}]/u.test(text)) {
+    throw new Error(
+      kind === 'pdf'
+        ? 'This PDF has no text in it. It is probably a scan, and Cobra cannot read pictures of pages yet.'
+        : 'There is no text to read in this file.',
+    );
   }
-  const raw = await readString(asset.uri);
-  if (ext === 'html' || ext === 'htm' || ext === 'xhtml') return { title, kind: 'html', text: htmlToText(raw) };
-  if (ext === 'md' || ext === 'markdown') return { title, kind: 'markdown', text: markdownToText(raw) };
-  return { title, kind: 'text', text: raw };
+  return { title, kind, text };
+}
+
+async function readFile(uri: string, ext: string): Promise<{ kind: DocKind; text: string }> {
+
+  if (ext === 'epub') return { kind: 'epub', text: await epubToText(await readBytes(uri)) };
+  if (ext === 'pdf') {
+    if (!CobraVoice) throw new Error('Cobra opens PDFs in the iPhone app.');
+    return { kind: 'pdf', text: pdfPagesToText(await CobraVoice.pdfPages(uri)) };
+  }
+  if (NOT_TEXT.test(ext)) throw new Error(UNSUPPORTED);
+  const raw = await readString(uri);
+  if (raw.slice(0, 4000).includes('\0')) throw new Error(UNSUPPORTED);
+  if (ext === 'html' || ext === 'htm' || ext === 'xhtml') return { kind: 'html', text: htmlToText(raw) };
+  if (ext === 'md' || ext === 'markdown') return { kind: 'markdown', text: markdownToText(raw) };
+  return { kind: 'text', text: raw };
+}
+
+const UNSUPPORTED = 'Cobra cannot read this kind of file. It opens PDF, EPUB, web page (.html), Markdown and text files.';
+const NOT_TEXT =
+  /^(docx?|pages|odt|rtfd?|xlsx?|numbers|pptx?|key|mobi|azw3?|kfx|zip|rar|7z|jpe?g|png|heic|gif|webp|mp3|m4a|m4b|wav|mp4|mov)$/;
+
+/**
+ * Joins the pages of a PDF, leaving out what is printed on every page: page numbers and
+ * the running title at the top or bottom.
+ */
+export function pdfPagesToText(pages: string[]) {
+  const all = pages.map((p) => p.split(/\r?\n/).map((l) => l.trim()));
+  for (const lines of all) {
+    while (lines.length && !lines[0]) lines.shift();
+    while (lines.length && !lines[lines.length - 1]) lines.pop();
+  }
+  const plain = (line: string) => line.replace(/\d+/g, '#').toLowerCase();
+  const seen = new Map<string, number>();
+  for (const lines of all) {
+    for (const l of new Set([lines[0], lines[lines.length - 1]].filter(Boolean).map(plain))) seen.set(l, (seen.get(l) ?? 0) + 1);
+  }
+  const printed = (line: string | undefined) =>
+    !!line && (/^(?:page )?[-–— ]*\d{1,4}[-–— ]*(?:(?:of|\/) ?\d{1,4})?$/i.test(line) || (all.length > 3 && seen.get(plain(line))! >= Math.max(3, all.length * 0.3)));
+  for (const lines of all) {
+    if (printed(lines[0])) lines.shift();
+    if (printed(lines[lines.length - 1])) lines.pop();
+  }
+  return all
+    .filter((lines) => lines.length)
+    .map((lines) => lines.join('\n'))
+    .join('\n');
 }
 
 async function readString(uri: string) {
@@ -40,21 +88,27 @@ async function readBytes(uri: string) {
   return new File(uri).arrayBuffer();
 }
 
+const ENTITIES: Record<string, string> = {
+  nbsp: ' ', lt: '<', gt: '>', quot: '"', apos: "'", rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”',
+  mdash: '—', ndash: '–', hellip: '…', shy: '', copy: '©', reg: '®', trade: '™', deg: '°', pound: '£', euro: '€',
+  eacute: 'é', egrave: 'è', ecirc: 'ê', agrave: 'à', aacute: 'á', acirc: 'â', ccedil: 'ç', iacute: 'í', oacute: 'ó',
+  ouml: 'ö', uuml: 'ü', auml: 'ä', ntilde: 'ñ', uacute: 'ú', amp: '&',
+};
+
+function entity(whole: string, code: string) {
+  if (code[0] !== '#') return ENTITIES[code] ?? whole;
+  const n = /^#x/i.test(code) ? parseInt(code.slice(2), 16) : Number(code.slice(1));
+  return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
+}
+
 export function htmlToText(html: string) {
   return html
-    .replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|style|head)\b[\s\S]*?<\/\1>/gi, '')
     .replace(/<\/(p|div|h[1-6]|li|blockquote|section|article|tr)>/gi, '\n\n')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&rsquo;|&lsquo;/g, "'")
-    .replace(/&ldquo;|&rdquo;/g, '"')
-    .replace(/&mdash;/g, '—')
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+    .replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, entity);
 }
 
 export function markdownToText(md: string) {

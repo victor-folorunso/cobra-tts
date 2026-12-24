@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
-export type DocKind = 'text' | 'markdown' | 'html' | 'epub' | 'pasted' | 'sample';
+export type DocKind = 'text' | 'markdown' | 'html' | 'epub' | 'pdf' | 'pasted' | 'sample';
 
 export type Doc = {
   id: string;

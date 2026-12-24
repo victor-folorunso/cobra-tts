@@ -35,6 +35,8 @@ type CobraVoiceNative = {
   log(message: string): void;
   /** Settings > Reset: drop waiting sentences, unload the voice, forget crash records */
   reset(): Promise<void>;
+  /** the text of each page of a PDF; fails when it is locked with a password */
+  pdfPages(path: string): Promise<string[]>;
   /** checks a downloaded model .zip and unpacks it into a folder */
   unpack(zip: string, folder: string, sha256: string): Promise<void>;
   /** loads a model ahead of time; synthesize also does it when needed */
