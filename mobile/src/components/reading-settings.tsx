@@ -33,10 +33,10 @@ export function ReadingSettings() {
               onPick={(v) => changeSettings({ pages: v === 'flip' })}
             />
             <Choice
-              title="PDFs"
-              detail="Original pages look exactly like the PDF. Text only is easier to read on a small screen."
+              title="Show documents as"
+              detail="Original pages look exactly as they were made. That works for PDFs; other files have no fixed pages, so Cobra shows their text."
               options={[
-                { id: 'text', label: 'Text only' },
+                { id: 'text', label: 'Text' },
                 { id: 'pages', label: 'Original pages' },
               ]}
               value={settings.pdfPages ? 'pages' : 'text'}

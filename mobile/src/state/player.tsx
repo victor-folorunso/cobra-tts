@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { neuralAvailable } from '../../modules/cobra-voice';
 import {
   deleteDocText,
   keepOriginalPdf,
@@ -20,8 +21,9 @@ import { deleteAudiobook, loadAudiobooks, pauseAudiobook } from '@/lib/audiobook
 import { DEFAULT_MODEL, MODELS, deleteRetiredModels, isDownloaded, modelById, voiceOf } from '@/lib/models';
 import { cobraVoice } from '@/lib/neural';
 import { silentEngine, type SpeechEngine, type VoiceStatus } from '@/lib/speech';
+import { pagesFailed } from '@/lib/pages-guard';
 import { cleanText, estimateMinutes, splitParagraphs, splitSentences } from '@/lib/text';
-import continueReading from '@/widgets/continue-reading';
+import { onWidgetAsk, showInWidget, widgetDone } from '@/lib/widget';
 import { SAMPLE_TEXT, SAMPLE_TITLE, SAMPLE_VERSION } from '@/lib/sample';
 
 export type Settings = {
@@ -82,6 +84,8 @@ type PlayerState = {
   /** why reading stopped last time, if it stopped on an error */
   voiceError: string | null;
   dismissVoiceError: () => void;
+  /** the pages closed Cobra last time, so it opened as scrolling text */
+  pagesGaveUp: boolean;
   /** Settings > Reset: stop, drop queued and saved audio, unload the voice. Library and download stay. */
   resetVoice: () => Promise<void>;
 };
@@ -100,6 +104,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [voiceReady, setVoiceReady] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>('idle');
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [pagesGaveUp, setPagesGaveUp] = useState(false);
   const engine: SpeechEngine = voiceReady ? cobraVoice : silentEngine;
 
   // refs so the "sentence finished" callback always sees the latest state
@@ -181,17 +186,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setDocs(list);
       const s = await AsyncStorage.getItem(SETTINGS_KEY);
       const saved: Settings = s ? { ...DEFAULT_SETTINGS, ...pick(JSON.parse(s)) } : DEFAULT_SETTINGS;
-      setSettings(saved);
-      live.current.settings = saved;
+      if (neuralAvailable() && pagesFailed()) {
+        log('the pages did not open last time: back to scrolling text');
+        setPagesGaveUp(true);
+        saveSettings({ ...saved, pages: false, pdfPages: false });
+      } else {
+        setSettings(saved);
+        live.current.settings = saved;
+      }
       await loadAudiobooks();
       await checkVoice();
     })().catch((e) => console.error('[cobra] library init failed', e));
-  }, [checkVoice]);
+  }, [checkVoice, saveSettings]);
 
   const persistPosition = useCallback(async (docId: string, position: number) => {
     const next = live.current.docs.map((d) => (d.id === docId ? { ...d, position } : d));
     setDocs(next);
-    showInWidget(next.find((d) => d.id === docId), live.current.settings.rate);
     await saveLibrary(next);
   }, []);
 
@@ -317,7 +327,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         await saveLibrary(next);
         await deleteDocText(id);
         await deleteAudiobook(id);
-        if (inWidget === id) showInWidget(next[0], live.current.settings.rate);
       },
       async open(doc, autoplay = true) {
         stopSpeech();
@@ -325,13 +334,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const { sentences: list, paragraph } = splitParagraphs(text);
         const start = Math.min(doc.position, Math.max(0, list.length - 1));
         log(`open "${doc.title}" · ${list.length} sentences in ${(paragraph[paragraph.length - 1] ?? 0) + 1} paragraphs · at ${start + 1}`);
-        setCurrent(doc);
+        const opened = { ...doc, openedAt: Date.now() };
+        const library = live.current.docs.map((d) => (d.id === doc.id ? { ...d, openedAt: opened.openedAt } : d));
+        setDocs(library);
+        setCurrent(opened);
         setSentences(list);
         setParagraphs(paragraph);
         setIndex(start);
-        live.current = { ...live.current, current: doc, sentences: list, index: start, paragraphs: paragraph };
+        live.current = { ...live.current, docs: library, current: opened, sentences: list, index: start, paragraphs: paragraph };
         engineRef.current.setNowPlaying?.(doc.title);
-        showInWidget({ ...doc, position: start }, live.current.settings.rate);
+        saveLibrary(library).catch((e) => log(`library not saved: ${errorText(e)}`));
         if (autoplay) play();
         else setPlaying(false);
       },
@@ -353,6 +365,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
       },
       changeSettings(change) {
+        if (change.pages || change.pdfPages) setPagesGaveUp(false);
         saveSettings({ ...live.current.settings, ...change });
       },
       chooseVoice(modelId, voiceId) {
@@ -370,39 +383,78 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       voiceStatus,
       voiceError,
       dismissVoiceError: () => setVoiceError(null),
+      pagesGaveUp,
       async resetVoice() {
         pauseAudiobook();
         stopSpeech();
         setPlaying(false);
         live.current.playing = false;
         setVoiceError(null);
+        setPagesGaveUp(false);
+        saveSettings({ ...live.current.settings, pages: false, pdfPages: false });
         await engineRef.current.reset?.();
         log('reset finished');
       },
     }),
-    [docs, current, sentences, paragraphs, index, playing, settings, engine, stopSpeech, pause, play, speakFrom, seek, voiceChecked, voiceReady, checkVoice, saveSettings, voiceStatus, voiceError],
+    [docs, current, sentences, paragraphs, index, playing, settings, engine, stopSpeech, pause, play, speakFrom, seek, voiceChecked, voiceReady, checkVoice, saveSettings, voiceStatus, voiceError, pagesGaveUp],
   );
+
+  // The widget shows what was read last, also right after Cobra starts.
+  const last = current ? (docs.find((d) => d.id === current.id) ?? current) : lastOpened(docs);
+  useEffect(() => {
+    if (!voiceChecked) return;
+    const progress = last?.sentences ? last.position / last.sentences : 0;
+    showInWidget({
+      title: last?.title ?? '',
+      docId: last?.id ?? '',
+      progress,
+      minutesLeft: last ? estimateMinutes(last.chars * (1 - progress), settings.rate) : 0,
+      playing,
+      ready: voiceReady,
+    });
+  }, [last, playing, settings.rate, voiceChecked, voiceReady]);
+
+  // Its button plays and pauses without opening Cobra.
+  const valueRef = useRef(value);
+  useLayoutEffect(() => {
+    valueRef.current = value;
+  });
+  const asked = useRef<'play' | 'pause' | null>(null);
+  useEffect(() => {
+    if (!voiceChecked) return;
+    return onWidgetAsk((ask) => {
+      log(`widget: ${ask}`);
+      const { open, toggle } = valueRef.current;
+      const { playing: reading, current: doc, docs: all } = live.current;
+      const next = doc ?? lastOpened(all);
+      if (ask === 'play' && !reading && next && engineRef.current !== silentEngine) {
+        asked.current = 'play';
+        if (doc) toggle();
+        else open(next).catch((e) => log(`widget could not open it: ${errorText(e)}`));
+        return;
+      }
+      if (ask === 'pause' && reading) {
+        asked.current = 'pause';
+        toggle();
+        return;
+      }
+      widgetDone(); // nothing to do, or nothing that can be done
+    });
+  }, [voiceChecked]);
+  // iOS lets go of the app once the button is answered, so wait for the sound itself
+  useEffect(() => {
+    if (asked.current === 'play' ? voiceStatus !== 'speaking' && !voiceError : asked.current !== 'pause' || playing) return;
+    asked.current = null;
+    widgetDone();
+  }, [playing, voiceStatus, voiceError]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-/** The document the widget was last given. */
-let inWidget = '';
-
-/** Shows a document in the Continue reading widget. */
-function showInWidget(doc: Doc | undefined, rate: number) {
-  inWidget = doc?.id ?? '';
-  const progress = doc?.sentences ? doc.position / doc.sentences : 0;
-  try {
-    continueReading?.updateSnapshot({
-      title: doc?.title ?? '',
-      docId: inWidget,
-      progress,
-      minutesLeft: doc ? estimateMinutes(doc.chars * (1 - progress), rate) : 0,
-    });
-  } catch (e) {
-    log(`widget not updated: ${errorText(e)}`);
-  }
+/** What was read last. Older libraries did not note it: then the newest document that was begun. */
+function lastOpened(docs: Doc[]): Doc | undefined {
+  const opened = docs.filter((d) => d.openedAt).sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0));
+  return opened[0] ?? docs.find((d) => d.position > 0);
 }
 
 /** The sentences to prepare after sentence i: the rest of its paragraph and the next two. */

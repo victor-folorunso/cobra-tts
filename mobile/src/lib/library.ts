@@ -13,6 +13,8 @@ export type Doc = {
   /** index of the sentence to resume from */
   position: number;
   sentences: number;
+  /** when it was last opened to be read */
+  openedAt?: number;
   /** the PDF itself is kept, so its pages can be shown */
   original?: boolean;
 };

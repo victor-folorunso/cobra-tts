@@ -106,20 +106,20 @@
             {
               "name": "ContinueReading",
               "displayName": "Continue reading",
-              "description": "Carry on listening from where you stopped.",
+              "description": "Play and pause what you last listened to.",
               "ios": {
                 "supportedFamilies": [
                   "systemSmall",
                   "systemMedium",
                   "accessoryCircular",
                   "accessoryRectangular"
-                ],
-                "initialLayout": "./src/widgets/continue-reading.ios.tsx"
+                ]
               }
             }
           ]
         }
-      ]
+      ],
+      "./plugins/with-reading-widget"
     ],
     "experiments": {
       "typedRoutes": true,

@@ -55,7 +55,7 @@ export default function Settings() {
     if (Platform.OS === 'web') return go();
     Alert.alert(
       'Reset Cobra?',
-      'Stops anything Cobra is preparing, deletes the saved audio and reloads the voice. Your library, reading positions and the downloaded voice stay.',
+      'Stops anything Cobra is preparing, deletes the saved audio, reloads the voice and goes back to scrolling text. Your library, reading positions and the downloaded voice stay.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Reset', style: 'destructive', onPress: go },

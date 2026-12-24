@@ -5,10 +5,10 @@ import { View } from 'react-native';
 import { C } from '@/constants/theme';
 import { usePlayer } from '@/state/player';
 
-/** Where a tap on the widget lands: opens the document and reads on from where it stopped. */
+/** Where a tap on the widget lands: shows the document where it stopped. The widget's own button plays. */
 export default function Continue() {
   const { doc: id } = useLocalSearchParams<{ doc?: string }>();
-  const { docs, current, playing, open, toggle, voiceChecked, voiceReady } = usePlayer();
+  const { docs, current, open, voiceChecked } = usePlayer();
   const [opened, setOpened] = useState(false);
   const started = useRef(false);
   const doc = docs.find((d) => d.id === id);
@@ -18,12 +18,11 @@ export default function Continue() {
     if (!voiceChecked || !doc || started.current) return;
     started.current = true;
     const go = async () => {
-      if (current?.id !== doc.id) await open(doc, voiceReady);
-      else if (!playing && voiceReady) toggle();
+      if (current?.id !== doc.id) await open(doc, false);
       setOpened(true);
     };
     go().catch(() => setOpened(true));
-  }, [voiceChecked, voiceReady, doc, current, playing, open, toggle]);
+  }, [voiceChecked, doc, current, open]);
 
   if (voiceChecked && !doc) return <Redirect href="/" />;
   if (opened) return <Redirect href="/listen" />;

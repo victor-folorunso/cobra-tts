@@ -1,4 +1,4 @@
-name: Page turning check
+name: iPhone simulator check
 
 # Runs the page-turning view on an iPhone simulator. No secrets are used.
 
@@ -9,6 +9,8 @@ on:
       - "mobile/modules/cobra-voice/simulator/**"
       - "mobile/modules/cobra-voice/ios/PageBookView.swift"
       - "mobile/modules/cobra-voice/ios/ReadingMarks.swift"
+      - "mobile/modules/cobra-voice/ios/WidgetLink.swift"
+      - "mobile/widget/**"
 
 permissions:
   contents: read
@@ -47,5 +49,63 @@ jobs:
         if: always()
         with:
           name: pages-check
+          path: mobile/build/*.png
+          if-no-files-found: ignore
+
+  # The whole app, started by the widget's button before it has a window.
+  app:
+    runs-on: macos-26
+    timeout-minutes: 70
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: sudo xcode-select -s /Applications/Xcode.app && npm ci
+      - run: npx expo prebuild --platform ios --no-install && cd ios && pod install
+      - name: Build for the simulator
+        run: |
+          mkdir -p build
+          set +e
+          xcodebuild -workspace ios/Cobra.xcworkspace -scheme Cobra -configuration Release -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath build/dd \
+            -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO build > build/sim.log 2>&1
+          status=$?
+          grep -E "error:|BUILD (SUCCEEDED|FAILED)" build/sim.log | sort -u | head -40
+          [ $status -eq 0 ] || tail -40 build/sim.log
+          exit $status
+      - name: Start it both ways
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k in sorted(d) if "iOS" in k for x in d[k] if "iPhone" in x["name"]][-1])')
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id"
+          app=build/dd/Build/Products/Release-iphonesimulator/Cobra.app
+          find "$app" -name "extract.actionsdata" | while read f; do echo "$f: $(grep -c CobraPlayIntent "$f")"; done
+          xcrun simctl install booted "$app"
+          broken=0
+          start() {
+            name=$1; shift
+            pid=$(env "$@" xcrun simctl launch --stdout=/tmp/$name.out --stderr=/tmp/$name.err booted com.wonderperk.cobratts | awk '{print $2}')
+            sleep 20
+            xcrun simctl io booted screenshot build/$name.png
+            if kill -0 "$pid"; then echo "RESULT $name: running"; else echo "RESULT $name: CLOSED"; broken=1; fi
+            grep -h "PRESS" /tmp/$name.* || true
+            tail -5 /tmp/$name.err
+            xcrun simctl terminate booted com.wonderperk.cobratts || true
+          }
+          start app-normal A=1
+          start app-from-widget SIMCTL_CHILD_COBRA_PRESS=1
+          exit $broken
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-check
           path: mobile/build/*.png
           if-no-files-found: ignore

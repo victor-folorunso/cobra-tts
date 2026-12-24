@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +15,7 @@ import { voiceStatusText } from '@/components/voice-status';
 import { BottomInset, C, Font, MaxWidth, Radius, Space } from '@/constants/theme';
 import { highlightColor, type HighlightStyle } from '@/lib/highlight';
 import { cobraVoice } from '@/lib/neural';
+import { pagesOpened, pagesOpening } from '@/lib/pages-guard';
 import { estimateMinutes } from '@/lib/text';
 import { setControlsHidden, useControlsHidden } from '@/state/controls';
 import { usePlayer } from '@/state/player';
@@ -24,7 +25,7 @@ const HIDE_AFTER = 5000;
 
 export default function Listen() {
   const insets = useSafeAreaInsets();
-  const { current, sentences, paragraphs, index, playing, seek, settings, changeSettings, voiceStatus, voiceError, dismissVoiceError } = usePlayer();
+  const { current, sentences, paragraphs, index, playing, seek, settings, changeSettings, voiceStatus, voiceError, dismissVoiceError, pagesGaveUp } = usePlayer();
   const waiting = !!voiceStatusText(voiceStatus, playing);
   const list = useRef<FlatList<string>>(null);
   const [page, setPage] = useState<PageInfo | null>(null);
@@ -37,6 +38,14 @@ export default function Listen() {
   const inPdf = pagesAvailable && !!current?.original && settings.pdfPages && pdfProblem !== docId;
   const inPages = pagesAvailable && !inPdf && settings.pages;
   const scrolling = !inPdf && !inPages;
+
+  // marks that pages are opening; `turned` clears it once one shows
+  const opening = !!docId && !scrolling;
+  useLayoutEffect(() => {
+    if (!opening) return;
+    pagesOpening();
+    return pagesOpened;
+  }, [opening, docId, inPdf, settings.pages]);
 
   useEffect(() => {
     if (scrolling && sentences.length && index < sentences.length) {
@@ -69,6 +78,7 @@ export default function Listen() {
     seek(i);
   };
   const turned = (info: PageInfo) => {
+    pagesOpened();
     setPage(info);
     // turning ahead by hand is reading: get out of the way
     if (!info.following && mayHide) hide();
@@ -77,7 +87,7 @@ export default function Listen() {
     <View style={styles.views}>
       {pagesAvailable && current.original ? (
         <ViewButton
-          label={inPdf ? 'Text' : 'PDF pages'}
+          label={inPdf ? 'Text' : 'Original'}
           icon={inPdf ? 'text.alignleft' : 'doc.richtext'}
           web="description"
           onPress={() => {
@@ -101,7 +111,6 @@ export default function Listen() {
       {pagesAvailable ? (
         <ViewButton label="Audiobook" icon="square.and.arrow.down" web="download" onPress={() => router.push({ pathname: '/audiobook', params: { id: current.id } })} />
       ) : null}
-      <ViewButton label="Options" icon="textformat" web="tune" onPress={() => router.navigate('/settings')} />
     </View>
   );
   const problem = voiceError ? (
@@ -152,6 +161,7 @@ export default function Listen() {
               </Txt>
               {views}
               {problem}
+              {pagesGaveUp ? <Txt kind="dim">The pages could not open last time, so here is the text to scroll. You can try them again above.</Txt> : null}
               {pdfProblem === docId ? <Txt kind="dim">The original pages of this PDF could not be shown, so here is its text.</Txt> : null}
             </View>
           }

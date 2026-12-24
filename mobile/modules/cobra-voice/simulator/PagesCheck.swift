@@ -1,5 +1,7 @@
 import ExpoModulesCore
+import SwiftUI
 import UIKit
+import WidgetKit
 
 /// Opens a book the way the Listen screen does (the view first, its text a moment later), then
 /// reads, turns, resizes and swaps books. It prints PAGES OK when nothing crashed on the way.
@@ -123,7 +125,39 @@ final class CheckScene: UIResponder, UIWindowSceneDelegate {
     view.sync()
     BookText.open = BookText(id: "c", sentences: [], paragraphs: [])
     await wait(1)
+    view.removeFromSuperview()
+    step("the widget")
+    let widgets = UIHostingController(rootView: WidgetLooks())
+    widgets.view.frame = holder.bounds
+    holder.addSubview(widgets.view)
+    await wait(1)
+    print("SCREENSHOT2")
+    await wait(4)
     print(turns >= 6 ? "PAGES OK" : "PAGES DID NOT TURN")
     exit(0)
+  }
+}
+
+/// Every size of the Continue reading widget, about as large as on an iPhone.
+private struct WidgetLooks: View {
+  private let paused = Reading(title: "The Wonderful Wizard of Oz, with the original pictures", docId: "a", progress: 0.37, minutesLeft: 192, ready: true)
+  private var playing: Reading { var r = paused; r.title = "Pride and Prejudice"; r.playing = true; r.minutesLeft = 9; return r }
+
+  private func home(_ reading: Reading, _ family: WidgetFamily, _ width: CGFloat) -> some View {
+    ReadingView(reading: reading, family: family).padding(16).frame(width: width, height: 158)
+      .background(Color(white: 0.05), in: RoundedRectangle(cornerRadius: 24))
+  }
+
+  var body: some View {
+    VStack(spacing: 14) {
+      HStack { home(paused, .systemSmall, 158); home(playing, .systemSmall, 158) }
+      home(playing, .systemMedium, 338)
+      home(Reading(), .systemSmall, 158)
+      HStack(spacing: 24) {
+        ReadingView(reading: paused, family: .accessoryCircular).frame(width: 72, height: 72)
+        ReadingView(reading: playing, family: .accessoryRectangular).frame(width: 165, height: 72)
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(white: 0.35)).environment(\.colorScheme, .dark)
   }
 }
