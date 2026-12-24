@@ -17,7 +17,8 @@ import { deleteAudiobook, loadAudiobooks, pauseAudiobook } from '@/lib/audiobook
 import { DEFAULT_MODEL, MODELS, deleteRetiredModels, isDownloaded, modelById, voiceOf } from '@/lib/models';
 import { cobraVoice } from '@/lib/neural';
 import { silentEngine, type SpeechEngine, type VoiceStatus } from '@/lib/speech';
-import { cleanText, splitParagraphs, splitSentences } from '@/lib/text';
+import { cleanText, estimateMinutes, splitParagraphs, splitSentences } from '@/lib/text';
+import continueReading from '@/widgets/continue-reading';
 import { SAMPLE_TEXT, SAMPLE_TITLE, SAMPLE_VERSION } from '@/lib/sample';
 
 export type Settings = {
@@ -179,6 +180,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const persistPosition = useCallback(async (docId: string, position: number) => {
     const next = live.current.docs.map((d) => (d.id === docId ? { ...d, position } : d));
     setDocs(next);
+    showInWidget(next.find((d) => d.id === docId), live.current.settings.rate);
     await saveLibrary(next);
   }, []);
 
@@ -298,6 +300,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         await saveLibrary(next);
         await deleteDocText(id);
         await deleteAudiobook(id);
+        if (inWidget === id) showInWidget(next[0], live.current.settings.rate);
       },
       async open(doc, autoplay = true) {
         stopSpeech();
@@ -311,6 +314,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         setIndex(start);
         live.current = { ...live.current, current: doc, sentences: list, index: start, paragraphs: paragraph };
         engineRef.current.setNowPlaying?.(doc.title);
+        showInWidget({ ...doc, position: start }, live.current.settings.rate);
         if (autoplay) play();
         else setPlaying(false);
       },
@@ -363,6 +367,25 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/** The document the widget was last given. */
+let inWidget = '';
+
+/** Shows a document in the Continue reading widget. */
+function showInWidget(doc: Doc | undefined, rate: number) {
+  inWidget = doc?.id ?? '';
+  const progress = doc?.sentences ? doc.position / doc.sentences : 0;
+  try {
+    continueReading?.updateSnapshot({
+      title: doc?.title ?? '',
+      docId: inWidget,
+      progress,
+      minutesLeft: doc ? estimateMinutes(doc.chars * (1 - progress), rate) : 0,
+    });
+  } catch (e) {
+    log(`widget not updated: ${errorText(e)}`);
+  }
 }
 
 /** The sentences to prepare after sentence i: the rest of its paragraph and the next two. */
