@@ -4,7 +4,7 @@ import * as FS from 'expo-file-system/legacy';
 import { CobraVoice } from '../../modules/cobra-voice';
 import { errorText, log } from '@/lib/log';
 import { DEFAULT_MODEL, modelDir, voiceOf, type VoiceModel } from '@/lib/models';
-import type { SpeechEngine, VoiceStatus } from '@/lib/speech';
+import type { OutsideChange, SpeechEngine, VoiceStatus } from '@/lib/speech';
 import { wordAt, wordTimes, type WordTime } from '@/lib/word-times';
 
 const CACHE_DIR = `${FS.cacheDirectory}cobra-audio/`;
@@ -18,6 +18,14 @@ const TRIM_EVERY = 100;
 /** How often the reader checks which word is being spoken, and how far ahead it looks (seconds). */
 const WORD_CHECK_MS = 60;
 const WORD_LEAD = 0.04;
+/** How often Cobra checks that sound really comes out, and how long a silence is allowed (ms). */
+const WATCH_MS = 400;
+const QUIET_MS = 900;
+const FROZEN_MS = 3000;
+/** Below this (seconds) a sentence that stands still never got going. */
+const NOT_STARTED = 0.15;
+/** Reports sent just before a stop can still arrive this long after it (ms). */
+const LATE_MS = 700;
 
 /** The word being spoken: its sentence and where it sits in it. */
 export type SpokenWord = { text: string; start: number; end: number };
@@ -65,6 +73,15 @@ function createNeuralEngine() {
   let nowPlaying = 'Cobra';
   let lockScreenSet = false;
   let playToken = 0;
+  /** What should be sounding now, so a player that fell silent can be started again. */
+  let sound: { token: number; loop: boolean; at: number; movedAt: number; tries: number; again: () => void } | null = null;
+  let watcher: ReturnType<typeof setInterval> | null = null;
+  /** Paused by something other than Cobra. `held` is a sentence that became ready meanwhile. */
+  let outside = false;
+  let held: (() => void) | null = null;
+  /** When Cobra itself stopped the sound, until it starts something again. */
+  let stoppedAt: number | null = null;
+  const outsideListeners = new Set<(what: OutsideChange) => void>();
   let modeSet = false;
   let status: VoiceStatus = 'idle';
   const statusListeners = new Set<(s: VoiceStatus) => void>();
@@ -163,22 +180,30 @@ function createNeuralEngine() {
    * background only while it plays audio, so this lets Cobra keep making sentences when the
    * phone is locked or Cobra is minimized.
    */
-  function play(uri: string, loop: boolean, token: number, rate: number, onDone: (() => void) | null) {
+  function play(uri: string, loop: boolean, token: number, rate: number, onDone: (() => void) | null, again: () => void) {
     playing = { token, onDone };
+    sound = { token, loop, at: 0, movedAt: Date.now(), tries: 0, again };
+    watcher ??= setInterval(watch, WATCH_MS);
     spoken = null;
     setWord(null);
     if (!player) {
-      player = createAudioPlayer({ uri }, { updateInterval: WORD_CHECK_MS });
+      // Without keepAudioSessionActive, expo-audio turns the phone's sound off 0.1 s after each
+      // sentence unless the next one already plays: a busy phone then went silent mid-book.
+      player = createAudioPlayer({ uri }, { updateInterval: WORD_CHECK_MS, keepAudioSessionActive: true });
       player.addListener('playbackStatusUpdate', (st) => {
         if (!st.didJustFinish) {
+          if (outside && st.playing) resumedOutside();
+          if (st.playing && stoppedAt !== null && Date.now() - stoppedAt > LATE_MS) {
+            // the lock screen only knows the last sentence: let the reader carry on properly
+            stoppedAt = null;
+            player?.pause();
+            outsideListeners.forEach((l) => l('asked'));
+            return;
+          }
           followWord(st.currentTime);
           return;
         }
-        const { token: t, onDone: done } = playing;
-        if (done && t === playToken) {
-          playing = { token: t, onDone: null };
-          done();
-        }
+        finished();
       });
     } else {
       player.replace({ uri });
@@ -196,6 +221,69 @@ function createNeuralEngine() {
     }
   }
 
+  function finished() {
+    const { token, onDone } = playing;
+    if (!onDone || token !== playToken) return;
+    playing = { token, onDone: null };
+    sound = null;
+    onDone();
+  }
+
+  function pausedOutside() {
+    log('paused by something other than Cobra');
+    outside = true;
+    setStatus('idle');
+    outsideListeners.forEach((l) => l('paused'));
+  }
+
+  function resumedOutside() {
+    log('playing again');
+    outside = false;
+    if (sound) sound.movedAt = Date.now();
+    setStatus(sound?.loop ? 'preparing' : 'speaking');
+    outsideListeners.forEach((l) => l('resumed'));
+    const next = held;
+    held = null;
+    next?.();
+  }
+
+  /** Forgets what should be sounding, when Cobra itself stops or starts something else. */
+  function unwatch() {
+    if (watcher) clearInterval(watcher);
+    watcher = null;
+    sound = null;
+    outside = false;
+    held = null;
+  }
+
+  /** Reading must never go quiet by itself: finishes, restarts or reports a player that stands still. */
+  function watch() {
+    if (!player || !sound || sound.token !== playToken) return;
+    const now = Date.now();
+    const at = player.currentTime;
+    const on = player.playing;
+    if (at !== sound.at) {
+      sound.at = at;
+      sound.movedAt = now;
+      if (outside && on) resumedOutside();
+      return;
+    }
+    const quietFor = now - sound.movedAt;
+    if (outside || quietFor < (on ? FROZEN_MS : QUIET_MS)) return;
+    const length = player.duration;
+    if (!sound.loop && length > 0 && at >= length - 0.05) {
+      log('the end of a sentence was missed');
+      finished();
+    } else if (!on && at > NOT_STARTED) {
+      pausedOutside();
+    } else if (sound.tries < 4) {
+      sound.tries++;
+      sound.movedAt = now;
+      log(`no sound for ${quietFor} ms: starting it again`);
+      player.play();
+    } else sound.again();
+  }
+
   function followWord(time: number) {
     if (!spoken) return;
     if (time < 0.5) spoken.started = true;
@@ -210,14 +298,68 @@ function createNeuralEngine() {
     if (heard && token === playToken) spoken = { text, times: wordTimes(text, heard.seconds, heard.pauses), started: false };
   }
 
+  function speak(text: string, opts: Parameters<SpeechEngine['speak']>[1], secondTry = false) {
+    const { rate, onDone, onError } = opts;
+    const my = ++playToken;
+    unwatch();
+    stoppedAt = null;
+    const asked = Date.now();
+    const j = job(text);
+    const ready = j.state === 'done';
+    urgent = text;
+    pump();
+    // Say what is happening unless the sentence is ready almost at once
+    // (cached sentences start in a few ms; no flash of "Preparing").
+    const waiting = setTimeout(async () => {
+      if (my !== playToken) return;
+      setStatus(isLoaded() ? 'preparing' : 'loading');
+      const quiet = await silence().catch(() => null);
+      // nothing to do when the silence itself does not play: the sentence follows anyway
+      if (quiet && my === playToken && j.state !== 'done') play(quiet, true, my, 1, null, () => {});
+    }, 250);
+    (async () => {
+      await startAudio();
+      const uri = await j.promise;
+      clearTimeout(waiting);
+      if (my !== playToken) return;
+      const start = () => {
+        if (my !== playToken) return;
+        const waited = Date.now() - asked;
+        log(`play ${short(text)} ${ready ? 'ready' : `after waiting ${(waited / 1000).toFixed(1)} s`}`);
+        play(uri, false, my, rate, onDone, () => {
+          if (secondTry) return pausedOutside(); // the phone does not let Cobra play now, as during a call
+          log(`making it again: ${short(text)}`);
+          jobs.delete(j.key);
+          FS.deleteAsync(uri, { idempotent: true })
+            .catch(() => {})
+            .then(() => my === playToken && speak(text, opts, true));
+        });
+        timeWords(text, uri, my).catch((e) => log(`no word times: ${errorText(e)}`));
+        setStatus('speaking');
+      };
+      if (outside) held = start;
+      else start();
+    })().catch((e) => {
+      clearTimeout(waiting);
+      if (my === playToken) {
+        log(`sentence failed ${short(text)}: ${errorText(e)}`);
+        unwatch();
+        setStatus('idle');
+        onError(e);
+      }
+    });
+  }
+
   /** Stops the sound and forgets every sentence still waiting to be made. */
   function halt() {
     playToken++;
+    unwatch();
     urgent = null;
     wanted = [];
     spoken = null;
     setWord(null);
     player?.pause();
+    stoppedAt = Date.now();
     trim();
     setStatus('idle');
     pump();
@@ -253,6 +395,7 @@ function createNeuralEngine() {
     async reset() {
       log('reset: clearing queued sentences, saved audio and the loaded voice');
       playToken++;
+      unwatch();
       urgent = null;
       wanted = [];
       for (const j of jobs.values()) if (j.state === 'queued') j.reject(new Error('reset'));
@@ -261,6 +404,7 @@ function createNeuralEngine() {
       spoken = null;
       setWord(null);
       player?.pause();
+      stoppedAt = Date.now();
       setStatus('idle');
       await CobraVoice?.reset();
       await FS.deleteAsync(CACHE_DIR, { idempotent: true }).catch(() => {});
@@ -288,46 +432,21 @@ function createNeuralEngine() {
         statusListeners.delete(listener);
       };
     },
-    speak(text: string, { rate, onDone, onError }: Parameters<SpeechEngine['speak']>[1]) {
-      const my = ++playToken;
-      const asked = Date.now();
-      const j = job(text);
-      const ready = j.state === 'done';
-      urgent = text;
-      pump();
-      // Say what is happening unless the sentence is ready almost at once
-      // (cached sentences start in a few ms; no flash of "Preparing").
-      const waiting = setTimeout(async () => {
-        if (my !== playToken) return;
-        setStatus(isLoaded() ? 'preparing' : 'loading');
-        const quiet = await silence().catch(() => null);
-        if (quiet && my === playToken && j.state !== 'done') play(quiet, true, my, 1, null);
-      }, 250);
-      (async () => {
-        await startAudio();
-        const uri = await j.promise;
-        clearTimeout(waiting);
-        if (my !== playToken) return;
-        const waited = Date.now() - asked;
-        log(`play ${short(text)} ${ready ? 'ready' : `after waiting ${(waited / 1000).toFixed(1)} s`}`);
-        play(uri, false, my, rate, onDone);
-        timeWords(text, uri, my).catch((e) => log(`no word times: ${errorText(e)}`));
-        setStatus('speaking');
-      })().catch((e) => {
-        clearTimeout(waiting);
-        if (my === playToken) {
-          log(`sentence failed ${short(text)}: ${errorText(e)}`);
-          setStatus('idle');
-          onError(e);
-        }
-      });
+    onOutside(listener: (what: OutsideChange) => void) {
+      outsideListeners.add(listener);
+      return () => {
+        outsideListeners.delete(listener);
+      };
     },
+    speak,
     stop() {
       playToken++;
+      unwatch();
       urgent = null;
       spoken = null;
       setWord(null);
       player?.pause();
+      stoppedAt = Date.now();
       setStatus('idle');
       pump();
     },

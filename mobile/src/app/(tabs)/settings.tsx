@@ -219,7 +219,7 @@ export default function Settings() {
         <Txt style={{ fontWeight: '700' }}>Reset Cobra</Txt>
         <Txt kind="dim" style={{ fontSize: 12 }}>
           Stuck on “Preparing” or acting strangely? This stops everything Cobra is working on, clears its saved audio and
-          reloads the voice. Your library and the downloaded voice stay.
+          reloads the voice. Documents open as scrolling text again. Your library and the downloaded voice stay.
         </Txt>
         <Button label={resetting ? 'Resetting…' : 'Reset Cobra'} icon="arrow.counterclockwise" webIcon="refresh" variant="ghost" onPress={confirmReset} />
         {resetDone ? <Txt style={{ color: C.accent, fontSize: 12 }}>Done. Press play to start again.</Txt> : null}

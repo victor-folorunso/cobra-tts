@@ -269,6 +269,24 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     speakFrom(live.current.index);
   }, [speakFrom]);
 
+  // A call, unplugged headphones or the lock screen can pause the sound: show it as paused, so
+  // one tap continues, and as playing when it goes on by itself.
+  const heldOutside = useRef(false);
+  useEffect(
+    () =>
+      engine.onOutside?.((what) => {
+        if (what === 'asked') {
+          if (live.current.current && !live.current.playing) play();
+          return;
+        }
+        if (what === 'paused') heldOutside.current = live.current.playing; // not while only a voice is being tried
+        if (!heldOutside.current) return;
+        live.current.playing = what === 'resumed';
+        setPlaying(what === 'resumed');
+      }),
+    [engine, play],
+  );
+
   const seek = useCallback(
     (i: number) => {
       const clamped = Math.max(0, Math.min(i, live.current.sentences.length - 1));
