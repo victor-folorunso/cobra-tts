@@ -76,6 +76,12 @@ final class CheckScene: UIResponder, UIWindowSceneDelegate {
     }
   }
 
+  private func finish() async {
+    print(turns >= 6 ? "PAGES OK" : "PAGES DID NOT TURN")
+    await wait(3)  // or the last lines can get lost
+    exit(0)
+  }
+
   private func pdf(_ name: String, pages: Int) -> String {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(name + ".pdf")
     let sheet = CGRect(x: 0, y: 0, width: 612, height: 792)
@@ -156,9 +162,15 @@ final class CheckScene: UIResponder, UIWindowSceneDelegate {
     view.path = "/nowhere.pdf"
     view.sync()
     await wait(1)
+    step("open and close quickly")
+    for i in 0..<30 {
+      view.removeFromSuperview()
+      view = mountPdf(long, turns: i % 3 != 0)
+      await wait(Double(i % 6) * 0.03)
+    }
+    await wait(1)
     step("done")
-    print(turns >= 6 ? "PAGES OK" : "PAGES DID NOT TURN")
-    exit(0)
+    await finish()
   }
 
   @MainActor private func run() async {
@@ -219,8 +231,19 @@ final class CheckScene: UIResponder, UIWindowSceneDelegate {
     await wait(1)
     print("SCREENSHOT2")
     await wait(4)
-    print(turns >= 6 ? "PAGES OK" : "PAGES DID NOT TURN")
-    exit(0)
+    step("open and close quickly")
+    widgets.view.removeFromSuperview()
+    let again = book("a", paragraphs: 40)
+    for i in 0..<30 {
+      view.removeFromSuperview()
+      BookText.open = i % 2 == 0 ? nil : again
+      view = mount("a")
+      await wait(Double(i % 6) * 0.03)
+      BookText.open = again
+    }
+    await wait(1)
+    step("done")
+    await finish()
   }
 }
 

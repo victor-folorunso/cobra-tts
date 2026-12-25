@@ -53,8 +53,10 @@ private final class PdfFile {
       guard let image, !cancelled else { return }
       DispatchQueue.main.async { done(image) }
     }
-    queue.async(execute: item)
-    return item
+    // the block lets go of `item` when it is done, which can be before this returns
+    let made: DispatchWorkItem = item
+    queue.async(execute: made)
+    return made
   }
 
   /// From the PDF's own coordinates to a page shown at `size`.

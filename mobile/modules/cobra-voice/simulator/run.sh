@@ -27,7 +27,7 @@ broken=0
 for kind in text pdf; do
   log="$out/$kind.log"; shot="$here/../../../build/$name-$kind"
   ( xcrun simctl launch --console-pty booted check.pages $kind 2>&1 | tee "$log" ) &
-  for _ in $(seq 90); do
+  for _ in $(seq 150); do
     sleep 1
     if grep -q SCREENSHOT "$log" && [ ! -f "$out/$kind.1" ]; then
       touch "$out/$kind.1"; xcrun simctl io booted screenshot "$shot.png" || true
@@ -39,6 +39,10 @@ for kind in text pdf; do
   done
   sleep 2
   xcrun simctl terminate booted check.pages 2>/dev/null || true
-  if grep -q "PAGES OK" "$log"; then echo "RESULT $name $kind: fine"; else echo "RESULT $name $kind: BROKEN"; broken=1; fi
+  if grep -q "PAGES OK" "$log"; then echo "RESULT $name $kind: fine"; else
+    echo "RESULT $name $kind: BROKEN"; broken=1
+    sleep 5
+    for f in $(ls -t ~/Library/Logs/DiagnosticReports/PagesCheck* 2>/dev/null | head -1); do echo "REPORT $f"; head -c 9000 "$f"; done
+  fi
 done
 exit $broken
