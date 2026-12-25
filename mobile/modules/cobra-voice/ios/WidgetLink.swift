@@ -93,8 +93,11 @@ public final class WidgetAppDelegate: ExpoAppDelegateSubscriber {
   #if targetEnvironment(simulator)
     /// The simulator check presses the widget's button before Cobra has a window.
     public func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-      if ProcessInfo.processInfo.environment["COBRA_PRESS"] != nil {
-        _ = (NSClassFromString("CobraPressCheck") as? NSObject.Type)?.perform(NSSelectorFromString("press"))
+      let press = { _ = (NSClassFromString("CobraPressCheck") as? NSObject.Type)?.perform(NSSelectorFromString("press")) }
+      switch ProcessInfo.processInfo.environment["COBRA_PRESS"] {
+      case nil: break
+      case "later": DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: press)
+      default: press()
       }
       return true
     }
