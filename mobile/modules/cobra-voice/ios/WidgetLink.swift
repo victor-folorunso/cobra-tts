@@ -19,6 +19,8 @@ public final class WidgetLink {
 
   /// What the button asked for, until JS picks it up.
   private var asked: Bool?
+  /// Pressed, and the sound has not started or stopped yet.
+  private var busy = false
   private var waiting: CheckedContinuation<Void, Never>?
   private var round = 0
   var tellJS: (() -> Void)?
@@ -32,12 +34,13 @@ public final class WidgetLink {
     finish()
     round += 1
     asked = play
+    busy = true
     if started { tellJS?() } else { hiddenRoot = makeRoot() }
   }
 
   /// Returns when the sound has started or stopped, so iOS keeps the app running until then.
   public func answer() async {
-    guard asked != nil else { return }
+    guard busy else { return }
     let mine = round
     let task = UIApplication.shared.beginBackgroundTask(withName: "Cobra widget")
     defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
@@ -55,6 +58,7 @@ public final class WidgetLink {
 
   func finish() {
     asked = nil
+    busy = false
     waiting?.resume()
     waiting = nil
   }

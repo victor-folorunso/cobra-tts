@@ -15,9 +15,7 @@ enum CobraPlay {
       // Cobra was not running: start it without a window. If the app is opened later, its
       // window takes this same view (WidgetRootHandler).
       guard let app = UIApplication.shared.delegate as? AppDelegate, let factory = app.reactNativeFactory else { return nil }
-      let root = factory.rootViewFactory.view(
-        withModuleName: "main", initialProperties: nil, launchOptions: nil,
-        bundleConfiguration: factory.bundleConfiguration, devMenuConfiguration: factory.devMenuConfiguration ?? RCTDevMenuConfiguration.default())
+      let root = factory.rootViewFactory.view(withModuleName: "main", initialProperties: nil, launchOptions: nil)
       root.frame = UIScreen.main.bounds
       root.layoutIfNeeded()
       return root
