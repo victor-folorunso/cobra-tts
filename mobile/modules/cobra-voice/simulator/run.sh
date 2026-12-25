@@ -35,6 +35,9 @@ for kind in text pdf; do
     if grep -q SCREENSHOT2 "$log" && [ ! -f "$out/$kind.2" ]; then
       touch "$out/$kind.2"; xcrun simctl io booted screenshot "$shot-widget.png" || true
     fi
+    if grep -q SCREENSHOT3 "$log" && [ ! -f "$out/$kind.3" ]; then
+      touch "$out/$kind.3"; xcrun simctl io booted screenshot "$shot-after.png" || true
+    fi
     grep -qE "PAGES|CRASH|terminating" "$log" && break
   done
   sleep 2

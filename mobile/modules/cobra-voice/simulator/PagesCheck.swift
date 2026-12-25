@@ -169,6 +169,8 @@ final class CheckScene: UIResponder, UIWindowSceneDelegate {
       await wait(Double(i % 6) * 0.03)
     }
     await wait(1)
+    print("SCREENSHOT3")
+    await wait(8)
     step("done")
     await finish()
   }
@@ -230,7 +232,7 @@ final class CheckScene: UIResponder, UIWindowSceneDelegate {
     holder.addSubview(widgets.view)
     await wait(1)
     print("SCREENSHOT2")
-    await wait(4)
+    await wait(12)
     step("open and close quickly")
     widgets.view.removeFromSuperview()
     let again = book("a", paragraphs: 40)
@@ -242,6 +244,8 @@ final class CheckScene: UIResponder, UIWindowSceneDelegate {
       BookText.open = again
     }
     await wait(1)
+    print("SCREENSHOT3")
+    await wait(8)
     step("done")
     await finish()
   }
