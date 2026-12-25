@@ -96,6 +96,7 @@
           "enableBackgroundPlayback": true
         }
       ],
+      "./plugins/with-full-speed",
       "expo-asset",
       "expo-iap",
       "./plugins/with-separate-iap-pod",

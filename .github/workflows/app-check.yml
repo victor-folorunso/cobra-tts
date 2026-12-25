@@ -8,6 +8,8 @@ on:
     paths:
       - ".github/workflows/app-check.yml"
       - "mobile/modules/cobra-voice/simulator/why.py"
+      - "mobile/modules/cobra-voice/simulator/SpeedCheck.swift"
+      - "mobile/plugins/with-full-speed.js"
       - "mobile/modules/cobra-voice/ios/WidgetLink.swift"
       - "mobile/widget/PlayInApp.swift"
       - "mobile/widget/PlayIntent.swift"
@@ -51,7 +53,12 @@ jobs:
           grep -E "error:|BUILD (SUCCEEDED|FAILED)" build/sim.log | sort -u | head -40
           [ $status -eq 0 ] || tail -40 build/sim.log
           exit $status
+      - name: Play at 1x, 2x and 3x
+        run: |
+          grep -n "min(rate, 3.0)" node_modules/expo-audio/ios/AudioModule.swift
+          swiftc modules/cobra-voice/simulator/SpeedCheck.swift -o build/speed && build/speed
       - name: Start it both ways
+        if: always()
         run: |
           id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k in sorted(d) if "iOS" in k for x in d[k] if "Pro Max" in x["name"]][-1])')
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id"
