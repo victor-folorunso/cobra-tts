@@ -17,7 +17,12 @@ permissions:
 
 jobs:
   pages:
-    runs-on: macos-26
+    # Free Macs are scarce: ask for either kind.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [xcode-27, macos-26]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     defaults:
       run:
@@ -48,13 +53,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pages-check
+          name: pages-check-${{ matrix.runner }}
           path: mobile/build/*.png
           if-no-files-found: ignore
 
   # The whole app, started by the widget's button before it has a window.
   app:
-    runs-on: macos-26
+    # Free Macs are scarce: ask for either kind.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [xcode-27, macos-26]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
     defaults:
       run:
@@ -106,6 +116,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: app-check
+          name: app-check-${{ matrix.runner }}
           path: mobile/build/*.png
           if-no-files-found: ignore

@@ -17,7 +17,7 @@ enum CobraPlay {
       guard let app = UIApplication.shared.delegate as? AppDelegate, let factory = app.reactNativeFactory else { return nil }
       let root = factory.rootViewFactory.view(
         withModuleName: "main", initialProperties: nil, launchOptions: nil,
-        bundleConfiguration: factory.bundleConfiguration, devMenuConfiguration: factory.devMenuConfiguration)
+        bundleConfiguration: factory.bundleConfiguration, devMenuConfiguration: factory.devMenuConfiguration ?? RCTDevMenuConfiguration.default())
       root.frame = UIScreen.main.bounds
       root.layoutIfNeeded()
       return root
