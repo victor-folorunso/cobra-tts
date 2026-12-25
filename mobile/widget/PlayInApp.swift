@@ -30,9 +30,10 @@ enum CobraPlay {
     @objc static func press() {
       MainActor.assumeIsolated {
         CobraPlay.start(true)
+        let began = Date()
         Task { @MainActor in
           await WidgetLink.shared.answer()
-          NSLog("PRESS answered")
+          NSLog("PRESS answered after %.1f s", Date().timeIntervalSince(began))
         }
       }
     }

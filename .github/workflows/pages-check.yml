@@ -101,18 +101,24 @@ jobs:
           find "$app" -name "extract.actionsdata" | while read f; do echo "$f: $(grep -c CobraPlayIntent "$f")"; done
           xcrun simctl install booted "$app"
           broken=0
+          alive() { xcrun simctl spawn booted launchctl list | awk '$1 ~ /^[0-9]+$/ && /UIKitApplication:com.wonderperk.cobratts/ {n=1} END {exit !n}'; }
           start() {
-            name=$1; shift
-            pid=$(env "$@" xcrun simctl launch --stdout=/tmp/$name.out --stderr=/tmp/$name.err booted com.wonderperk.cobratts | awk '{print $2}')
-            sleep 20
+            name=$1; says=$2; shift 2
+            log="$PWD/build/$name.log"
+            env "$@" xcrun simctl launch --console-pty booted com.wonderperk.cobratts > "$log" 2>&1 &
+            # the first start on a fresh simulator takes a while
+            for _ in $(seq 60); do sleep 3; alive && break; done
+            sleep 40
             xcrun simctl io booted screenshot build/$name.png || true
-            if kill -0 "$pid"; then echo "RESULT $name: running"; else echo "RESULT $name: CLOSED"; broken=1; fi
-            grep -h "PRESS" /tmp/$name.* || true
-            tail -5 /tmp/$name.err
+            if alive; then echo "RESULT $name: running"; else echo "RESULT $name: CLOSED"; broken=1; fi
+            grep "PRESS" "$log" || true
+            [ -z "$says" ] || grep -q "$says" "$log" || { echo "RESULT $name: never said $says"; broken=1; }
+            tail -8 "$log" | cut -c1-300
             xcrun simctl terminate booted com.wonderperk.cobratts || true
+            sleep 3
           }
-          start app-normal A=1
-          start app-from-widget SIMCTL_CHILD_COBRA_PRESS=1
+          start app-normal "" A=1
+          start app-from-widget "PRESS answered" SIMCTL_CHILD_COBRA_PRESS=1
           exit $broken
       - uses: actions/upload-artifact@v4
         if: always()
