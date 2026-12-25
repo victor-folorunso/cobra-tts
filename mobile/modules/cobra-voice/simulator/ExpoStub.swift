@@ -5,7 +5,7 @@ public final class AppContext {}
 
 open class ExpoView: UIView {
   public required init(appContext: AppContext? = nil) { super.init(frame: .zero) }
-  public required init?(coder: NSCoder) { nil }
+  @available(*, unavailable) public required init?(coder: NSCoder) { fatalError() }
 }
 
 public final class EventDispatcher {
