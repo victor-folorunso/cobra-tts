@@ -4,7 +4,8 @@ import UIKit
 import WidgetKit
 
 /// Opens a book the way the Listen screen does (the view first, its text a moment later), then
-/// reads, turns, resizes and swaps books. It prints PAGES OK when nothing crashed on the way.
+/// reads, turns, resizes and swaps books. Started with "pdf" it does the same with a PDF's own
+/// pages. It prints PAGES OK when nothing crashed on the way.
 @main
 final class PagesCheck: UIResponder, UIApplicationDelegate {
   func application(_ app: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
@@ -36,7 +37,7 @@ final class CheckScene: UIResponder, UIWindowSceneDelegate {
     window.makeKeyAndVisible()
     holder.frame = root.view.bounds.insetBy(dx: 8, dy: 60)
     root.view.addSubview(holder)
-    Task { @MainActor in await run() }
+    Task { @MainActor in CommandLine.arguments.contains("pdf") ? await runPdf() : await run() }
   }
 
   private func step(_ name: String) { print("STEP \(name)  [\(last)]") }
@@ -73,6 +74,91 @@ final class CheckScene: UIResponder, UIWindowSceneDelegate {
       }
       all += next.subviews
     }
+  }
+
+  private func pdf(_ name: String, pages: Int) -> String {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(name + ".pdf")
+    let sheet = CGRect(x: 0, y: 0, width: 612, height: 792)
+    try? UIGraphicsPDFRenderer(bounds: sheet).writePDF(to: url) { made in
+      for p in 1...pages {
+        made.beginPage()
+        let text = (1...20).map { "Page \(p) of \(name), line \($0), with a few words to read." }.joined(separator: "\n")
+        (text as NSString).draw(in: sheet.insetBy(dx: 60, dy: 60), withAttributes: [.font: UIFont.systemFont(ofSize: 18)])
+      }
+    }
+    return url.path
+  }
+
+  private func mountPdf(_ path: String, turns: Bool) -> PdfBookView {
+    let view = PdfBookView()
+    view.onPage.heard = { [weak self] in self?.last = "page \($0["page"]!) of \($0["pages"]!) following \($0["following"]!)" }
+    view.onProblem.heard = { [weak self] _ in self?.last = "could not open" }
+    view.path = path
+    view.turns = turns
+    view.spot = [0, 0, 10]
+    view.sentence = [0, 0, 40]
+    view.sync()
+    holder.addSubview(view)
+    view.frame = holder.bounds
+    return view
+  }
+
+  @MainActor private func runPdf() async {
+    let long = pdf("long", pages: 12)
+    step("mount, turning from the start")
+    var view = mountPdf(long, turns: true)
+    await wait(1.5)
+    step("scroll instead")
+    view.turns = false
+    view.sync()
+    await wait(1)
+    step("turn pages again")
+    view.turns = true
+    view.sync()
+    await wait(1)
+    step("read on")
+    for i in 0..<24 {
+      view.spot = [i / 6, (i % 6) * 40, 10]
+      view.sentence = view.spot
+      view.sync()
+      await wait(0.3)
+    }
+    await wait(1)
+    step("turn by hand")
+    for _ in 0..<4 { turn(view, .next); await wait(1) }
+    for _ in 0..<2 { turn(view, .previous); await wait(1) }
+    step("turned \(turns) times; back to the voice")
+    view.returns += 1
+    view.sync()
+    await wait(1)
+    print("SCREENSHOT")
+    await wait(4)
+    step("smaller and larger, in the middle of a turn")
+    turn(view, .next)
+    view.frame.size.height -= 120
+    await wait(0.4)
+    view.frame = holder.bounds
+    await wait(1)
+    step("another file while it is open")
+    view.path = pdf("short", pages: 1)
+    view.spot = [0, 0, 10]
+    view.sync()
+    await wait(1.5)
+    step("leave and come back")
+    view.removeFromSuperview()
+    await wait(0.3)
+    holder.addSubview(view)
+    await wait(0.5)
+    view.removeFromSuperview()
+    view = mountPdf(long, turns: true)
+    await wait(1)
+    step("a file that is gone")
+    view.path = "/nowhere.pdf"
+    view.sync()
+    await wait(1)
+    step("done")
+    print(turns >= 6 ? "PAGES OK" : "PAGES DID NOT TURN")
+    exit(0)
   }
 
   @MainActor private func run() async {

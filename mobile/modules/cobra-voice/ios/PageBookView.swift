@@ -234,7 +234,7 @@ final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCo
   var look = ReadingLook()
   var quiet = false
 
-  /// Made with the first page: on screen without one, UIKit's page curl stops the whole app.
+  /// Made for the first page (see attach).
   private var pager: UIPageViewController?
   private var content: BookText?
   private var type: Typeset?
@@ -396,6 +396,7 @@ final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCo
         self.follow()
       }
     }
+    attach(pager)
     report()
   }
 
@@ -408,8 +409,6 @@ final class PageBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCo
     for case let tap as UITapGestureRecognizer in new.gestureRecognizers { tap.isEnabled = false }
     pager = new
     new.view.frame = bounds
-    addSubview(new.view)
-    if window != nil { adopt(new) }
     return new
   }
 

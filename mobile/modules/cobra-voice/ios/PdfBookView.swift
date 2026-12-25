@@ -514,8 +514,6 @@ final class PdfBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCon
       // a tap picks a sentence instead of turning half a page
       for case let tap as UITapGestureRecognizer in new.gestureRecognizers { tap.isEnabled = false }
       pager = new
-      addSubview(new.view)
-      if window != nil { adopt(new) }
     }
     pager?.view.frame = bounds
     turning = false
@@ -546,6 +544,7 @@ final class PdfBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCon
       guard animated else { return }
       DispatchQueue.main.async { self?.settled() }
     }
+    attach(pager)
     report()
   }
 

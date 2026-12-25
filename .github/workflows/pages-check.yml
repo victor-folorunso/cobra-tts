@@ -8,6 +8,7 @@ on:
       - ".github/workflows/pages-check.yml"
       - "mobile/modules/cobra-voice/simulator/**"
       - "mobile/modules/cobra-voice/ios/PageBookView.swift"
+      - "mobile/modules/cobra-voice/ios/PdfBookView.swift"
       - "mobile/modules/cobra-voice/ios/ReadingMarks.swift"
       - "mobile/modules/cobra-voice/ios/WidgetLink.swift"
       - "mobile/widget/**"
@@ -44,7 +45,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p old
-          for f in PageBookView ReadingMarks; do git show 130eeb8:mobile/modules/cobra-voice/ios/$f.swift > old/$f.swift; done
+          for f in PageBookView PdfBookView ReadingMarks; do git show 130eeb8:mobile/modules/cobra-voice/ios/$f.swift > old/$f.swift; done
           bash modules/cobra-voice/simulator/run.sh old build11
 
       - name: Today's page view
