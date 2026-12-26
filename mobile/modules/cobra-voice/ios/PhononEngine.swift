@@ -28,8 +28,18 @@ final class PhononEngine: VoiceEngine {
       try Self.wait { try await phonon.setVoice(voice) }
       current = voice
     }
-    let samples = try Self.wait { try await phonon.synthesize(text) }
+    let marked = Self.marked(text)
+    let samples = try Self.wait { try await phonon.synthesize(marked) }
     return VoiceAudio.trimmed(samples, lead: 0.06, tail: 0.25)
+  }
+
+  /// This model runs straight over long dashes, and over a comma before a closing quotation
+  /// mark. It pauses properly at plain commas.
+  static func marked(_ text: String) -> String {
+    text.replacingOccurrences(of: "[“”\"]", with: "", options: .regularExpression)
+      .replacingOccurrences(of: "\\s*—\\s*", with: ", ", options: .regularExpression)
+      .replacingOccurrences(of: "([,;:.!?…]),", with: "$1", options: .regularExpression)
+      .trimmingCharacters(in: CharacterSet(charactersIn: " ,"))
   }
 
   private final class Outcome<T>: @unchecked Sendable {
