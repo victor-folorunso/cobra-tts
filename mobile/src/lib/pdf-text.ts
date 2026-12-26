@@ -192,6 +192,8 @@ export function withoutFurniture<T>(pages: T[][], text: (line: T) => string): T[
   const printed = (line: T | undefined, page: number) => {
     if (line === undefined) return false;
     if (PAGE_NUMBER.test(text(line))) return true;
+    // the end of a sentence is text, however often it comes
+    if (/^\p{Ll}.*[.!?]$/u.test(text(line))) return false;
     const p = plain(line);
     const often = seen.get(p) ?? 0;
     if (pages.length < 4 || often < 3) return false;

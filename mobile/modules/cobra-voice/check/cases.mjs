@@ -20,6 +20,9 @@ const lines = [
   ['shout', 'Stop!!! It is not safe.'],
   ['range', 'Read pages 10–20 before Monday.'],
   ['bullet', '• Bread and milk'],
+  ['ellipsis2', 'The truth is… nobody ever knew… not even him.'],
+  ['stop', 'He looked at 5 p.m. on Friday, and it was gone.'],
+  ['long', 'Mr. Hale had warned her about this, of course; but warnings are easily forgotten when the kettle is on, the rain is falling, and nobody is there to remind you.'],
   ['nospace', 'First,wash your hands;then eat.'],
 ];
 const out = process.argv[2];

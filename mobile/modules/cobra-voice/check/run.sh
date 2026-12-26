@@ -6,7 +6,7 @@ mkdir -p "$1"; work=$(cd "$1" && pwd)
 node "$here/cases.mjs" "$work"
 release=https://github.com/gradium-ai/xn-ptts/releases/download/v0.10.1
 (curl -fsSL --retry 5 --create-dirs --parallel -K "$work/kokoro.curl") &
-(curl -fsSL --retry 5 -o "$work/p.zip" $release/phonon-31m-en-coreml.zip && unzip -q "$work/p.zip" -d "$work/phonon") &
+(curl -fsSL --retry 5 -o "$work/p.zip" $release/phonon-31m-en-coreml.zip && unzip -q "$work/p.zip" -d "$work/unzipped") && mv "$work"/unzipped/phonon-* "$work/phonon" &
 (curl -fsSL --retry 5 -o "$work/c.zip" $release/PhononCore.xcframework.zip && unzip -q "$work/c.zip" -d "$work")
 echo "dbea482f72283338c04f590b6586aadd170ae0373e848b286b7379ae2a116c15  $work/c.zip" | shasum -a 256 -c
 core="$work/PhononCore.xcframework/macos-arm64"

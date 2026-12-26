@@ -88,7 +88,49 @@ final class KokoroEngine: VoiceEngine {
     if result.audioDurationSeconds > Double(Self.buckets.last!), phonemes.count > 20 {
       return try Self.split(phonemes, max: phonemes.count * 2 / 3).flatMap { try speak($0.phonemes, style: style) }
     }
-    return result.audio
+    return Self.paced(result.audio, phonemes: phonemes, frames: result.tokenDurationFrames)
+  }
+
+  /// The shortest silence, in seconds, that belongs at a mark inside a sentence. The model runs
+  /// straight over some of them ("…" above all).
+  private static let pauses: [Unicode.Scalar: Double] = [
+    ",": 0.14, ";": 0.28, ":": 0.28, "—": 0.24, "…": 0.4, ".": 0.4, "!": 0.4, "?": 0.4,
+  ]
+
+  /// Lengthens the pauses that came out too short. `frames` is how long each sound was planned
+  /// to take, starting with the frame around the text.
+  static func paced(_ audio: [Float], phonemes: [Unicode.Scalar], frames: [Int]) -> [Float] {
+    guard frames.count > phonemes.count + 1,
+          let last = phonemes.lastIndex(where: { $0.properties.isAlphabetic })
+    else { return audio }
+    let step = PipelineConstants.samplesPerDurationFrame
+    let rate = Double(voiceSampleRate)
+    var out: [Float] = []
+    var copied = 0
+    var time = max(0, frames[0]) * step
+    var from = time  // where the marks between two words begin
+    var wanted = 0.0
+    var heard = false  // anything said yet?
+    for (i, sound) in phonemes.enumerated() where i <= last {
+      let length = max(0, frames[i + 1]) * step
+      if sound.properties.isAlphabetic {
+        if wanted > 0, heard {
+          let window = max(copied, from - Int(0.08 * rate))..<min(audio.count, time + Int(0.1 * rate))
+          if let (cut, silent) = VoiceAudio.quietest(audio, in: window), silent < wanted {
+            out += VoiceAudio.faded(Array(audio[copied..<cut]), start: copied > 0, end: true)
+            out += VoiceAudio.silence(wanted - silent)
+            copied = cut
+          }
+        }
+        heard = true
+        wanted = 0
+        from = time + length
+      } else {
+        wanted = max(wanted, pauses[sound] ?? 0)
+      }
+      time += length
+    }
+    return out + VoiceAudio.faded(Array(audio[copied...]), start: copied > 0, end: false)
   }
 
   // MARK: - Text

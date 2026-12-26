@@ -37,6 +37,41 @@ enum VoiceAudio {
     [Float](repeating: 0, count: Int(seconds * Double(voiceSampleRate)))
   }
 
+  /// The middle of the longest silence in a stretch of sound and how many seconds it lasts;
+  /// without any silence, the quietest moment.
+  static func quietest(_ samples: [Float], in range: Range<Int>) -> (at: Int, seconds: Double)? {
+    let window = voiceSampleRate / 200
+    let count = range.count / window
+    guard count > 0 else { return nil }
+    let peaks = (0..<count).map { w in
+      samples[(range.lowerBound + w * window)..<(range.lowerBound + (w + 1) * window)].reduce(Float(0)) { max($0, abs($1)) }
+    }
+    var best = 0..<0
+    var start: Int?
+    for w in 0...count {
+      if w < count, peaks[w] < 0.012 {
+        if start == nil { start = w }
+      } else if let from = start {
+        if w - from > best.count { best = from..<w }
+        start = nil
+      }
+    }
+    let middle = best.isEmpty ? peaks.indices.min { peaks[$0] < peaks[$1] }! : (best.lowerBound + best.upperBound) / 2
+    return (range.lowerBound + middle * window + window / 2, Double(best.count * window) / Double(voiceSampleRate))
+  }
+
+  /// Softens the edges of a cut, so that it does not click.
+  static func faded(_ samples: [Float], start: Bool, end: Bool) -> [Float] {
+    var out = samples
+    let n = min(voiceSampleRate / 80, out.count / 2)
+    for i in 0..<n {
+      let level = Float(i) / Float(n)
+      if start { out[i] *= level }
+      if end { out[out.count - 1 - i] *= level }
+    }
+    return out
+  }
+
   /// Finds the quiet stretches (0.07 s or longer) in a WAV file that `writeWAV` made.
   static func pauses(inWAV url: URL) throws -> (seconds: Double, pauses: [[Double]]) {
     let data = try Data(contentsOf: url)
