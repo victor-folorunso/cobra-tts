@@ -2,8 +2,10 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 
-import type { DocKind } from '@/lib/library';
-import { docxToText, odtToText, openZip, pptxToText, rtfToText } from '@/lib/office';
+import { originalPdf, writeDocText, type Doc, type DocKind } from '@/lib/library';
+import { docxToText, HEADING, odtToText, openZip, PART, parts, pptxToText, rtfToText } from '@/lib/office';
+import { layoutToText, withoutFurniture } from '@/lib/pdf-text';
+import { cleanText, splitSentences } from '@/lib/text';
 
 import { CobraVoice } from '../../modules/cobra-voice';
 
@@ -38,8 +40,8 @@ async function readFile(uri: string, ext: string): Promise<Omit<Imported, 'title
   if (ext === 'epub') return { kind: 'epub', text: await epubToText(await readBytes(uri)) };
   if (ext === 'pdf') {
     if (!CobraVoice) throw new Error('Cobra opens PDFs in the iPhone app.');
-    const pages = await CobraVoice.pdfPages(uri);
-    return { kind: 'pdf', text: pdfPagesToText(pages), original: { uri, pages } };
+    const { text, pages } = await readPdf(uri);
+    return { kind: 'pdf', text, original: { uri, pages } };
   }
   if (ext === 'docx') return { kind: 'docx', text: await docxToText(await readBytes(uri), decodeEntities) };
   if (ext === 'odt') return { kind: 'odt', text: await odtToText(await readBytes(uri), decodeEntities) };
@@ -59,28 +61,43 @@ const UNSUPPORTED = 'Cobra cannot read this kind of file. It opens PDF, Word, EP
 const NOT_TEXT =
   /^(rtfd|xlsx?|numbers|mobi|azw3?|kfx|zip|rar|7z|jpe?g|png|heic|gif|webp|mp3|m4a|m4b|wav|mp4|mov)$/;
 
+/** The text of a PDF, put together from where its lines are printed, and that of each page. */
+export async function readPdf(uri: string) {
+  const { pages, lines } = await CobraVoice!.pdfPages(uri);
+  const text = layoutToText(pages, lines);
+  // some PDFs do not say where their words are
+  const letters = (s: string) => s.replace(/\s/g, '').length;
+  return { pages, text: letters(text) < letters(pages.join('')) * 0.7 ? pdfPagesToText(pages) : text };
+}
+
+/** Raise this when PDFs already in the library should be read again. */
+export const PDF_LAYOUT = 2;
+
 /**
- * Joins the pages of a PDF, leaving out what is printed on every page: page numbers and
- * the running title at the top or bottom.
+ * Reads a PDF in the library again, if an older Cobra put its text together, and finds the
+ * place in it where reading had got to. Returns null when nothing has to change.
  */
+export async function rereadPdf(doc: Doc, oldText: string): Promise<Doc | null> {
+  if (!doc.original || (doc.layout ?? 1) >= PDF_LAYOUT || !CobraVoice) return null;
+  const text = cleanText((await readPdf(originalPdf(doc.id))).text);
+  const letters = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, '').length;
+  const old = splitSentences(oldText);
+  const sentences = splitSentences(text);
+  // never trade a text for a much shorter one
+  if (letters(text) < letters(oldText) * 0.8) return { ...doc, layout: PDF_LAYOUT };
+  const read = letters(old.slice(0, doc.position).join('')) * (letters(text) / Math.max(1, letters(oldText)));
+  let position = 0;
+  for (let sum = 0; position < sentences.length - 1; position++) {
+    sum += letters(sentences[position]);
+    if (sum > read) break;
+  }
+  await writeDocText(doc.id, text);
+  return { ...doc, layout: PDF_LAYOUT, position: doc.position ? position : 0, chars: text.length, sentences: sentences.length };
+}
+
+/** The same without knowing where the lines are, only where the pages end. */
 export function pdfPagesToText(pages: string[]) {
-  const all = pages.map((p) => p.split(/\r?\n/).map((l) => l.trim()));
-  for (const lines of all) {
-    while (lines.length && !lines[0]) lines.shift();
-    while (lines.length && !lines[lines.length - 1]) lines.pop();
-  }
-  const plain = (line: string) => line.replace(/\d+/g, '#').toLowerCase();
-  const seen = new Map<string, number>();
-  for (const lines of all) {
-    for (const l of new Set([lines[0], lines[lines.length - 1]].filter(Boolean).map(plain))) seen.set(l, (seen.get(l) ?? 0) + 1);
-  }
-  const printed = (line: string | undefined) =>
-    !!line && (/^(?:page )?[-–— ]*\d{1,4}[-–— ]*(?:(?:of|\/) ?\d{1,4})?$/i.test(line) || (all.length > 3 && seen.get(plain(line))! >= Math.max(3, all.length * 0.3)));
-  for (const lines of all) {
-    if (printed(lines[0])) lines.shift();
-    if (printed(lines[lines.length - 1])) lines.pop();
-  }
-  return all
+  return withoutFurniture(pages.map((p) => p.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)), (l) => l)
     .filter((lines) => lines.length)
     .map((lines) => lines.join('\n'))
     .join('\n');
@@ -110,26 +127,34 @@ function entity(whole: string, code: string) {
 }
 
 export function htmlToText(html: string) {
-  return html
+  const text = html
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<(script|style|head)\b[\s\S]*?<\/\1>/gi, '')
-    .replace(/<\/(p|div|h[1-6]|li|blockquote|section|article|tr)>/gi, '\n\n')
+    // in the file a line break is only a space, except in <pre>
+    .replace(/<pre\b[\s\S]*?<\/pre>/gi, (pre) => pre.replace(/\r?\n/g, '<br>'))
+    .replace(/\s+/g, ' ')
+    .replace(/<(?:h[1-6]|hr)\b[^>]*>/gi, HEADING)
+    .replace(/<\/?(?:p|div|h[1-6]|li|ul|ol|dt|dd|blockquote|section|article|header|footer|main|aside|nav|figure|figcaption|table|tr|td|th|pre)\b[^>]*>/gi, '\n\n')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(ENTITY, entity);
+  return parts(text);
 }
 
 const ENTITY = /&(#x[\da-f]+|#\d+|[a-z]+);/gi;
 const decodeEntities = (xml: string) => xml.replace(ENTITY, entity);
 
 export function markdownToText(md: string) {
-  return md
+  const text = md
     .replace(/```[\s\S]*?```/g, '')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/^#{1,6}\s+(.*)$/gm, '$1.\n')
+    .replace(/^#{1,6}\s+(.*?)\s*#*$/gm, `${HEADING}$1\n\n`)
+    .replace(/^(.+)\n(?:=+|-{2,})[ \t]*$/gm, `${HEADING}$1\n\n`)
+    .replace(/^\s*(?:[-*_][ \t]*){3,}$/gm, HEADING)
     .replace(/[*_`>~]/g, '')
-    .replace(/^\s*[-+]\s+/gm, '');
+    .replace(/^[ \t]*[-+][ \t]+/gm, '\n');
+  return parts(text);
 }
 
 /** EPUB = a zip of XHTML chapters; read them in spine order. */
@@ -152,5 +177,5 @@ async function epubToText(bytes: ArrayBuffer) {
     const html = href ? await zip.file(base + href)?.async('string') : undefined;
     if (html) chapters.push(htmlToText(html));
   }
-  return chapters.join('\n\n');
+  return chapters.filter(Boolean).join(PART);
 }

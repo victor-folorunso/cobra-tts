@@ -4,14 +4,15 @@ import * as FS from 'expo-file-system/legacy';
 import { CobraVoice } from '../../modules/cobra-voice';
 import { errorText, log } from '@/lib/log';
 import { DEFAULT_MODEL, modelDir, voiceOf, type VoiceModel } from '@/lib/models';
-import type { OutsideChange, SpeechEngine, VoiceStatus } from '@/lib/speech';
+import type { OutsideChange, Say, SpeechEngine, VoiceStatus } from '@/lib/speech';
+import { voiced } from '@/lib/voiced';
 import { wordAt, wordTimes, type WordTime } from '@/lib/word-times';
 
 const CACHE_DIR = `${FS.cacheDirectory}cobra-audio/`;
 /** Finished sentences kept in memory (their WAVs stay on disk either way). */
 const MAX_DONE = 40;
 /** Bump when the voice's settings change, so older WAVs are not replayed. */
-const VOICE_VERSION = 'v7';
+const VOICE_VERSION = 'v8';
 /** Finished sentences on disk: the oldest go once there is more than this. */
 const CACHE_MB = 500;
 const TRIM_EVERY = 100;
@@ -35,6 +36,7 @@ type Job = {
   model: VoiceModel;
   voice: string;
   text: string;
+  after: number;
   promise: Promise<string>;
   resolve: (uri: string) => void;
   reject: (e: unknown) => void;
@@ -52,8 +54,8 @@ function createNeuralEngine() {
   let voice = voiceOf(model).id;
   let made = 0;
   const jobs = new Map<string, Job>();
-  let urgent: string | null = null;
-  let wanted: string[] = [];
+  let urgent: Say | null = null;
+  let wanted: Say[] = [];
   /** The sentence an audiobook waits for. It only gets the time that reading leaves over. */
   let quiet: Job | null = null;
   let running = false;
@@ -93,11 +95,11 @@ function createNeuralEngine() {
 
   const isLoaded = () => !!CobraVoice?.isLoaded(modelDir(model));
 
-  const key = (text: string, m = model, v = voice) => `${m.id}|${v}|${VOICE_VERSION}|${text}`;
+  const key = (say: Say, m = model, v = voice) => `${m.id}|${v}|${VOICE_VERSION}|${say.after}|${say.text}`;
   const short = (text: string) => JSON.stringify(text.length > 40 ? `${text.slice(0, 40)}…` : text);
 
-  function job(text: string, m = model, v = voice): Job {
-    const k = key(text, m, v);
+  function job(say: Say, m = model, v = voice): Job {
+    const k = key(say, m, v);
     const found = jobs.get(k);
     if (found) return found;
     let resolve!: (uri: string) => void;
@@ -107,7 +109,7 @@ function createNeuralEngine() {
       reject = rej;
     });
     promise.catch(() => {}); // a prepared sentence nobody plays must not warn
-    const j: Job = { key: k, model: m, voice: v, text, promise, resolve, reject, state: 'queued' };
+    const j: Job = { key: k, model: m, voice: v, text: say.text, after: say.after, promise, resolve, reject, state: 'queued' };
     jobs.set(k, j);
     return j;
   }
@@ -121,14 +123,14 @@ function createNeuralEngine() {
     const dir = modelDir(j.model);
     if (!CobraVoice.isLoaded(dir)) await CobraVoice.load(j.model.id, dir);
     if (status === 'loading') setStatus('preparing');
-    await CobraVoice.synthesize(j.model.id, dir, j.voice, j.text, out);
+    await CobraVoice.synthesize(j.model.id, dir, j.voice, voiced(j.text, j.after > 0), j.after, out);
     if (++made % TRIM_EVERY === 0) CobraVoice.trimAudio(CACHE_DIR, CACHE_MB).catch(() => {});
     return out;
   }
 
   function pump() {
     if (running) return;
-    const order = [urgent, ...wanted].filter((t): t is string => t !== null);
+    const order = [urgent, ...wanted].filter((t): t is Say => t !== null);
     const ahead = order.map((t) => jobs.get(key(t))).find((j) => j?.state === 'queued');
     // Two models do not fit in memory: while Cobra reads aloud, an audiobook made with the other one waits.
     const spare = quiet?.state === 'queued' && (status === 'idle' || quiet.model === model) ? quiet : null;
@@ -156,7 +158,7 @@ function createNeuralEngine() {
 
   /** Forget finished sentences beyond MAX_DONE (oldest first) and queued ones no longer wanted. */
   function trim() {
-    const keep = new Set([urgent, ...wanted].filter((t): t is string => t !== null).map((t) => key(t)));
+    const keep = new Set([urgent, ...wanted].filter((t): t is Say => t !== null).map((t) => key(t)));
     if (quiet) keep.add(quiet.key);
     for (const [k, j] of jobs) {
       if (j.state === 'queued' && !keep.has(k)) {
@@ -298,15 +300,16 @@ function createNeuralEngine() {
     if (heard && token === playToken) spoken = { text, times: wordTimes(text, heard.seconds, heard.pauses), started: false };
   }
 
-  function speak(text: string, opts: Parameters<SpeechEngine['speak']>[1], secondTry = false) {
+  function speak(say: Say, opts: Parameters<SpeechEngine['speak']>[1], secondTry = false) {
+    const { text } = say;
     const { rate, onDone, onError } = opts;
     const my = ++playToken;
     unwatch();
     stoppedAt = null;
     const asked = Date.now();
-    const j = job(text);
+    const j = job(say);
     const ready = j.state === 'done';
-    urgent = text;
+    urgent = say;
     pump();
     // Say what is happening unless the sentence is ready almost at once
     // (cached sentences start in a few ms; no flash of "Preparing").
@@ -332,7 +335,7 @@ function createNeuralEngine() {
           jobs.delete(j.key);
           FS.deleteAsync(uri, { idempotent: true })
             .catch(() => {})
-            .then(() => my === playToken && speak(text, opts, true));
+            .then(() => my === playToken && speak(say, opts, true));
         });
         timeWords(text, uri, my).catch((e) => log(`no word times: ${errorText(e)}`));
         setStatus('speaking');
@@ -409,12 +412,12 @@ function createNeuralEngine() {
       await CobraVoice?.reset();
       await FS.deleteAsync(CACHE_DIR, { idempotent: true }).catch(() => {});
     },
-    prepare(texts: string[]) {
-      wanted = texts;
-      for (const t of texts) job(t);
+    prepare(next: Say[]) {
+      wanted = next;
+      for (const s of next) job(s);
       trim();
-      const queued = texts.filter((t) => jobs.get(key(t))?.state === 'queued').length;
-      if (queued) log(`prepare ${texts.length} ahead (${queued} still to make)`);
+      const queued = next.filter((s) => jobs.get(key(s))?.state === 'queued').length;
+      if (queued) log(`prepare ${next.length} ahead (${queued} still to make)`);
       pump();
     },
     /** The word being spoken, and a way to hear when it changes. */
@@ -451,8 +454,8 @@ function createNeuralEngine() {
       pump();
     },
     /** Makes one sentence for an audiobook whenever reading leaves time for it. */
-    makeQuietly(m: VoiceModel, v: string, text: string): Promise<string> {
-      quiet = job(text, m, v);
+    makeQuietly(m: VoiceModel, v: string, say: Say): Promise<string> {
+      quiet = job(say, m, v);
       pump();
       return quiet.promise;
     },

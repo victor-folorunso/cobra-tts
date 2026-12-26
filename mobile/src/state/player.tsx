@@ -15,12 +15,12 @@ import {
   type DocKind,
 } from '@/lib/library';
 import { HIGHLIGHT_COLORS, highlightColor, isHighlightStyle, type HighlightStyle } from '@/lib/highlight';
-import type { Original } from '@/lib/importers';
+import { PDF_LAYOUT, rereadPdf, type Original } from '@/lib/importers';
 import { errorText, log } from '@/lib/log';
 import { deleteAudiobook, loadAudiobooks, pauseAudiobook } from '@/lib/audiobook';
 import { DEFAULT_MODEL, MODELS, deleteRetiredModels, isDownloaded, modelById, voiceOf } from '@/lib/models';
 import { cobraVoice } from '@/lib/neural';
-import { silentEngine, type SpeechEngine, type VoiceStatus } from '@/lib/speech';
+import { silentEngine, type Say, type SpeechEngine, type VoiceStatus } from '@/lib/speech';
 import { pagesFailed } from '@/lib/pages-guard';
 import { cleanText, estimateMinutes, splitParagraphs, splitSentences } from '@/lib/text';
 import { onWidgetAsk, showInWidget, widgetDone } from '@/lib/widget';
@@ -58,6 +58,8 @@ type PlayerState = {
   sentences: string[];
   /** for each sentence, the number of its paragraph */
   paragraphs: number[];
+  /** for each sentence, whether it is a title */
+  titles: boolean[];
   index: number;
   playing: boolean;
   settings: Settings;
@@ -97,6 +99,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<Doc | null>(null);
   const [sentences, setSentences] = useState<string[]>([]);
   const [paragraphs, setParagraphs] = useState<number[]>([]);
+  const [titles, setTitles] = useState<boolean[]>([]);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -108,7 +111,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const engine: SpeechEngine = voiceReady ? cobraVoice : silentEngine;
 
   // refs so the "sentence finished" callback always sees the latest state
-  const live = useRef({ sentences, index, playing, settings, current, docs, paragraphs: [] as number[] });
+  const live = useRef({ sentences, index, playing, settings, current, docs, paragraphs: [] as number[], after: [] as number[] });
   const engineRef = useRef(engine);
   const speakFromRef = useRef<(i: number) => void>(() => {});
   useLayoutEffect(() => {
@@ -116,6 +119,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     engineRef.current = engine;
   });
   const token = useRef(0);
+  const opening = useRef(0);
 
   useEffect(() => {
     if (!engine.onStatus) return;
@@ -217,9 +221,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const my = ++token.current;
       setIndex(i);
       const eng = engineRef.current;
-      eng.prepare?.(aheadOf(i, list, live.current.paragraphs));
+      eng.prepare?.(aheadOf(i, list, live.current.paragraphs, live.current.after));
       log(`sentence ${i + 1}/${list.length} (paragraph ${(live.current.paragraphs[i] ?? 0) + 1})`);
-      eng.speak(list[i], {
+      eng.speak({ text: list[i], after: live.current.after[i] ?? 0 }, {
         rate: st.rate,
         onDone: () => {
           if (my !== token.current || !live.current.playing) return;
@@ -305,6 +309,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       current,
       sentences,
       paragraphs,
+      titles,
       index,
       playing,
       settings,
@@ -325,7 +330,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (original) {
           // without it the text can still be read, so a full phone is no reason to refuse the PDF
           await keepOriginalPdf(doc.id, original.uri, original.pages)
-            .then(() => (doc.original = true))
+            .then(() => {
+              doc.original = true;
+              doc.layout = PDF_LAYOUT;
+            })
             .catch((e) => log(`original PDF not kept: ${errorText(e)}`));
         }
         const next = [doc, ...live.current.docs];
@@ -346,20 +354,32 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         await deleteDocText(id);
         await deleteAudiobook(id);
       },
-      async open(doc, autoplay = true) {
+      async open(asked, autoplay = true) {
         stopSpeech();
-        const text = await readDocText(doc.id);
-        const { sentences: list, paragraph } = splitParagraphs(text);
+        const mine = ++opening.current;
+        let doc = asked;
+        let text = await readDocText(doc.id);
+        const again = await rereadPdf(doc, text).catch((e) => {
+          log(`PDF not read again: ${errorText(e)}`);
+          return null;
+        });
+        if (again) {
+          doc = again;
+          text = await readDocText(doc.id);
+        }
+        if (mine !== opening.current) return; // another one was opened meanwhile
+        const { sentences: list, paragraph, title, after } = splitParagraphs(text);
         const start = Math.min(doc.position, Math.max(0, list.length - 1));
         log(`open "${doc.title}" · ${list.length} sentences in ${(paragraph[paragraph.length - 1] ?? 0) + 1} paragraphs · at ${start + 1}`);
         const opened = { ...doc, openedAt: Date.now() };
-        const library = live.current.docs.map((d) => (d.id === doc.id ? { ...d, openedAt: opened.openedAt } : d));
+        const library = live.current.docs.map((d) => (d.id === doc.id ? opened : d));
         setDocs(library);
         setCurrent(opened);
         setSentences(list);
         setParagraphs(paragraph);
+        setTitles(title);
         setIndex(start);
-        live.current = { ...live.current, docs: library, current: opened, sentences: list, index: start, paragraphs: paragraph };
+        live.current = { ...live.current, docs: library, current: opened, sentences: list, index: start, paragraphs: paragraph, after };
         engineRef.current.setNowPlaying?.(doc.title);
         saveLibrary(library).catch((e) => log(`library not saved: ${errorText(e)}`));
         if (autoplay) play();
@@ -414,7 +434,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         log('reset finished');
       },
     }),
-    [docs, current, sentences, paragraphs, index, playing, settings, engine, stopSpeech, pause, play, speakFrom, seek, voiceChecked, voiceReady, checkVoice, saveSettings, voiceStatus, voiceError, pagesGaveUp],
+    [docs, current, sentences, paragraphs, titles, index, playing, settings, engine, stopSpeech, pause, play, speakFrom, seek, voiceChecked, voiceReady, checkVoice, saveSettings, voiceStatus, voiceError, pagesGaveUp],
   );
 
   // The widget shows what was read last, also right after Cobra starts.
@@ -476,12 +496,12 @@ function lastOpened(docs: Doc[]): Doc | undefined {
 }
 
 /** The sentences to prepare after sentence i: the rest of its paragraph and the next two. */
-function aheadOf(i: number, list: string[], paragraphs: number[]) {
+function aheadOf(i: number, list: string[], paragraphs: number[], after: number[]) {
   const last = (paragraphs[i] ?? 0) + AHEAD_PARAGRAPHS;
-  const out: string[] = [];
+  const out: Say[] = [];
   for (let j = i + 1; j < list.length && out.length < AHEAD_MAX; j++) {
     if ((paragraphs[j] ?? 0) > last && out.length >= AHEAD_MIN) break;
-    out.push(list[j]);
+    out.push({ text: list[j], after: after[j] ?? 0 });
   }
   return out;
 }

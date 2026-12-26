@@ -29,8 +29,6 @@ const KEY = 'cobra.audiobooks.v1';
 const ROOT = `${FS.documentDirectory}audiobooks/`;
 /** Sentences in one part (a few minutes): what is made again, at most, after Cobra was closed. */
 const PART = 40;
-/** Extra silence after a paragraph, in seconds, as a narrator would leave. */
-const PARAGRAPH_GAP = 0.35;
 /** 48 kbit/s sound, at about 15 characters of text a second. */
 const BYTES_PER_CHAR = 6000 / 15;
 
@@ -145,7 +143,7 @@ async function make(book: Audiobook, mine: number): Promise<number | null> {
   const model = modelById(book.modelId);
   const voice = voiceOf(model, book.voiceId).id;
   if (!(await isDownloaded(model))) throw new Error(`Download ${model.name} again under Voices to continue.`);
-  const { sentences, paragraph } = splitParagraphs(await readDocText(book.docId));
+  const { sentences, after } = splitParagraphs(await readDocText(book.docId));
   if (sentences.length !== book.total) {
     // an update of Cobra splits the text differently: the old parts no longer fit
     await FS.deleteAsync(folder(book.docId), { idempotent: true });
@@ -174,12 +172,10 @@ async function make(book: Audiobook, mine: number): Promise<number | null> {
     }
     started ||= Date.now();
     const wavs: string[] = [];
-    const gaps: number[] = [];
     for (let i = from; i < to; i++) {
-      const wav = await cobraVoice.makeQuietly(model, voice, sentences[i]);
+      const wav = await cobraVoice.makeQuietly(model, voice, { text: sentences[i], after: after[i] });
       if (mine !== run) return null;
       wavs.push(wav);
-      gaps.push(i + 1 < sentences.length && paragraph[i + 1] !== paragraph[i] ? PARAGRAPH_GAP : 0);
       spent += letters[i];
       left -= letters[i];
       const elapsed = Date.now() - started;
@@ -188,7 +184,7 @@ async function make(book: Audiobook, mine: number): Promise<number | null> {
       set({ ...books[book.docId], done: i + 1, total: sentences.length }, i + 1 === to);
       CobraVoice!.exportProgress(i + 1, `${Math.floor(((i + 1) / sentences.length) * 100)}%${minutesLeft ? ` · about ${timeText(minutesLeft)} left` : ''}`);
     }
-    await CobraVoice!.encodePart(wavs, gaps, file);
+    await CobraVoice!.encodePart(wavs, [], file);
     if (mine !== run) return null;
   }
   const seconds = await CobraVoice!.joinParts(parts, audiobookFile(book), book.title);

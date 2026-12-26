@@ -25,7 +25,7 @@ const HIDE_AFTER = 5000;
 
 export default function Listen() {
   const insets = useSafeAreaInsets();
-  const { current, sentences, paragraphs, index, playing, seek, settings, changeSettings, voiceStatus, voiceError, dismissVoiceError, pagesGaveUp } = usePlayer();
+  const { current, sentences, paragraphs, titles, index, playing, seek, settings, changeSettings, voiceStatus, voiceError, dismissVoiceError, pagesGaveUp } = usePlayer();
   const waiting = !!voiceStatusText(voiceStatus, playing);
   const list = useRef<FlatList<string>>(null);
   const [page, setPage] = useState<PageInfo | null>(null);
@@ -172,8 +172,8 @@ export default function Listen() {
             return (
               <Pressable
                 onPress={() => (hidden ? show() : pick(i))}
-                style={[styles.sentence, active && settings.highlight === 'marker' && { backgroundColor: `${color.bright}1A` }]}>
-                <Txt style={[styles.reading, { color: plain || active ? C.text : i < index ? C.textFaint : C.textDim }, active && waiting && styles.readingWaiting]}>
+                style={[styles.sentence, i > 0 && paragraphs[i] !== paragraphs[i - 1] && styles.paragraph, titles[i] && i > 0 && styles.part, active && settings.highlight === 'marker' && { backgroundColor: `${color.bright}1A` }]}>
+                <Txt style={[styles.reading, titles[i] && styles.title, { color: plain || active ? C.text : i < index ? C.textFaint : C.textDim }, active && waiting && styles.readingWaiting]}>
                   {active && !plain ? <SpokenText text={item} look={settings.highlight} color={color.bright} /> : item}
                 </Txt>
               </Pressable>
@@ -336,6 +336,9 @@ const styles = StyleSheet.create({
   link: { color: C.accent, fontWeight: '700', fontSize: 13 },
   column: { paddingHorizontal: Space.l, width: '100%', maxWidth: MaxWidth, alignSelf: 'center' },
   sentence: { paddingVertical: 6, paddingHorizontal: Space.s, borderRadius: Radius.s, marginHorizontal: -Space.s },
+  paragraph: { marginTop: Space.m },
+  part: { marginTop: Space.xl },
+  title: { fontSize: 24, fontWeight: '700' },
   readingWaiting: { opacity: 0.55 },
   errorCard: { padding: Space.m, gap: Space.s, marginTop: Space.s, width: '92%', maxWidth: 440 },
   reading: { fontSize: 21, lineHeight: 31, fontFamily: Font.serif },

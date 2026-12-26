@@ -98,7 +98,7 @@ export default function Voices() {
     chooseVoice(model.id, v.id);
     setTrying(v.id);
     const done = () => setTrying((t) => (t === v.id ? null : t));
-    cobraVoice.speak(testLine(v), {
+    cobraVoice.speak({ text: testLine(v), after: 0 }, {
       rate: settings.rate,
       onDone: done,
       onError: (e) => {

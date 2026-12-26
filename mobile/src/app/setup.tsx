@@ -67,7 +67,7 @@ export default function Setup() {
   function introduce() {
     setPhase('preparing');
     setSpeakError(null);
-    cobraVoice.speak(WELCOME, {
+    cobraVoice.speak({ text: WELCOME, after: 0 }, {
       rate: 1,
       onDone: () => setPhase('ready'),
       onError: (e) => {

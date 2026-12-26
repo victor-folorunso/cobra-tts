@@ -11,13 +11,16 @@ export type VoiceStatus = 'idle' | 'loading' | 'preparing' | 'speaking';
  */
 export type OutsideChange = 'paused' | 'resumed' | 'asked';
 
+/** A sentence, and the silence (seconds) that belongs after it: longer after a title or a paragraph. */
+export type Say = { text: string; after: number };
+
 export interface SpeechEngine {
   id: string;
   name: string;
-  speak(text: string, opts: { rate: number; onDone: () => void; onError: (e: unknown) => void }): void;
+  speak(say: Say, opts: { rate: number; onDone: () => void; onError: (e: unknown) => void }): void;
   stop(): void;
   /** Sentences that come next, to be made ahead of time. */
-  prepare?(texts: string[]): void;
+  prepare?(next: Say[]): void;
   /** Called on every status change; returns an unsubscribe function. */
   onStatus?(listener: (s: VoiceStatus) => void): () => void;
   /** Something other than Cobra's own buttons paused or started the sound. */
@@ -32,7 +35,7 @@ export interface SpeechEngine {
 export const silentEngine: SpeechEngine = {
   id: 'none',
   name: 'No voice yet',
-  speak(_text, { onError }) {
+  speak(_say, { onError }) {
     onError(new Error('Cobra needs its voice first.'));
   },
   stop() {},

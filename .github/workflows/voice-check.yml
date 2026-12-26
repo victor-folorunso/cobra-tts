@@ -1,0 +1,39 @@
+name: Voice and PDF check
+
+# Speaks test sentences with both voices and reads test PDFs, on a Mac. No secrets are used.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/voice-check.yml"
+      - "mobile/modules/cobra-voice/check/**"
+      - "mobile/modules/cobra-voice/ios/PdfLines.swift"
+      - "mobile/modules/cobra-voice/ios/Kokoro/**"
+      - "mobile/modules/cobra-voice/ios/KokoroEngine.swift"
+      - "mobile/modules/cobra-voice/ios/PhononEngine.swift"
+
+permissions:
+  contents: read
+
+jobs:
+  voices:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [xcode-27, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bash mobile/modules/cobra-voice/check/run.sh "$RUNNER_TEMP/work"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: voice-check-${{ matrix.runner }}
+          path: ${{ runner.temp }}/work/out
+          if-no-files-found: ignore

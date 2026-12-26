@@ -17,6 +17,8 @@ export type Doc = {
   openedAt?: number;
   /** the PDF itself is kept, so its pages can be shown */
   original?: boolean;
+  /** which version of lib/pdf-text.ts put the text of the PDF together (none: before titles were known) */
+  layout?: number;
 };
 
 const INDEX_KEY = 'cobra.library.v1';

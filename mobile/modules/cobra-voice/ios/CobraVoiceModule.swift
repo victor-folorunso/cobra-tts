@@ -103,7 +103,7 @@ public class CobraVoiceModule: Module {
       }
     }
 
-    /// The text of each page of a PDF, as iOS reads it (scanned pages come back empty).
+    /// The text of each page of a PDF, as iOS reads it (scanned pages come back empty), and its lines.
     AsyncFunction("pdfPages") { (path: String, promise: Promise) in
       DispatchQueue.global(qos: .userInitiated).async {
         guard let pdf = PDFDocument(url: Self.fileURL(path)) else {
@@ -114,8 +114,8 @@ public class CobraVoiceModule: Module {
           promise.reject("E_PDF", "This PDF is locked with a password. Save a copy without the password and open that.")
           return
         }
-        let pages = (0..<pdf.pageCount).map { i in autoreleasepool { pdf.page(at: i)?.string ?? "" } }
-        promise.resolve(pages)
+        let found = PdfLines.read(pdf)
+        promise.resolve(["pages": found.pages, "lines": found.lines] as [String: Any])
       }
     }
 
@@ -158,8 +158,8 @@ public class CobraVoiceModule: Module {
       }
     }
 
-    /// Speaks `text` into a WAV file at `outPath`.
-    AsyncFunction("synthesize") { (kind: String, path: String, voice: String, text: String, outPath: String, promise: Promise) in
+    /// Speaks `text` into a WAV file at `outPath`, with `after` seconds of silence at its end.
+    AsyncFunction("synthesize") { (kind: String, path: String, voice: String, text: String, after: Double, outPath: String, promise: Promise) in
       let asked = Self.epoch
       self.queue.async {
         guard Self.epoch == asked else {
@@ -180,6 +180,7 @@ public class CobraVoiceModule: Module {
           }
           // Lines such as "* * *" have nothing to say: a short pause.
           if samples.isEmpty { samples = VoiceAudio.silence(0.4) }
+          samples += VoiceAudio.silence(after)
           guard Self.epoch == asked else {
             promise.reject("E_CANCELLED", "Cobra was reset while making this sentence.")
             return

@@ -1,5 +1,8 @@
 import JSZip from 'jszip';
 
+/** Between two parts of a document: chapters, slides, whatever is under a new heading. */
+export const PART = '\n\n\n';
+
 /** Opens a file that is really a zip of XML files (EPUB, Word, OpenDocument, PowerPoint). */
 export async function openZip(bytes: ArrayBuffer) {
   try {
@@ -37,7 +40,7 @@ export async function pptxToText(bytes: ArrayBuffer, decode: (xml: string) => st
     const xml = await zip.file(targets.get(id) ?? '')?.async('string');
     if (xml) slides.push(runs(xml, 'a', decode));
   }
-  return slides.join('\n\n');
+  return slides.map((s) => s.trim().replace(/\n{3,}/g, '\n\n')).filter(Boolean).join(PART);
 }
 
 /** OpenDocument (.odt), from LibreOffice and Google Docs */
@@ -50,27 +53,38 @@ export async function odtToText(bytes: ArrayBuffer, decode: (xml: string) => str
     .replace(/<text:(?:s|tab)\b[^>]*\/>/g, ' ')
     .replace(/<text:line-break\/>/g, '\n')
     .replace(/<\/text:(?:p|h)>/g, '\n\n')
+    .replace(/<text:h\b[^>]*>/g, HEADING)
     .replace(/<[^>]+>/g, '');
-  return decode(body);
+  return parts(decode(body));
 }
+
+export const HEADING = '\u0001';
+/** Empty paragraphs are only spacing; a heading or a new page starts a new part. */
+export const parts = (text: string) =>
+  text
+    .replace(/[ \t]*\n[ \t]*/g, '\n')
+    .replace(/\n{2,}/g, '\n\n')
+    .replace(/\s*\u0001\s*/g, PART)
+    .trim();
 
 /** Microsoft's XML keeps words in <x:t>, paragraphs in <x:p>. */
 function runs(xml: string, x: 'w' | 'a', decode: (xml: string) => string) {
-  const tags = new RegExp(`<${x}:t(?: [^>]*)?>([^<]*)</${x}:t>|<${x}:(tab|br|cr)\\b[^>]*/>|</${x}:p>`, 'g');
+  const tags = new RegExp(`<${x}:t(?: [^>]*)?>([^<]*)</${x}:t>|<${x}:(tab|br|cr)\\b[^>]*/>|<${x}:(pStyle) [^>]*\\bval="(?:Heading|Title|heading)[^>]*/>|</${x}:p>`, 'g');
   let out = '';
-  for (const [tag, words, gap] of xml.matchAll(tags)) {
+  for (const [tag, words, gap, heading] of xml.matchAll(tags)) {
     if (words !== undefined) out += decode(words);
-    else if (gap) out += gap === 'tab' ? ' ' : '\n';
+    else if (heading) out += HEADING;
+    else if (gap) out += gap === 'tab' ? ' ' : /type="page"/.test(tag) ? HEADING : '\n';
     else if (tag) out += '\n\n';
   }
-  return out;
+  return parts(out);
 }
 
 /** Groups of an RTF file that hold settings, pictures or page furniture instead of text. */
 const RTF_SKIP =
   /^(?:fonttbl|colortbl|stylesheet|info|pict|object|header[lrf]?|footer[lrf]?|footnote|annotation|listtable|listoverridetable|generator|themedata|fldinst|bkmkstart|bkmkend)$/;
 const RTF_WORDS: Record<string, string> = {
-  par: '\n\n', sect: '\n\n', page: '\n\n', row: '\n\n', line: '\n', tab: ' ', cell: '\n\n', emdash: '—', endash: '–',
+  par: '\n\n', sect: '\n\n\n', page: '\n\n\n', row: '\n\n', line: '\n', tab: ' ', cell: '\n\n', emdash: '—', endash: '–',
   lquote: '‘', rquote: '’', ldblquote: '“', rdblquote: '”', bullet: '•',
 };
 /** What Windows puts at 0x80 to 0x9F */

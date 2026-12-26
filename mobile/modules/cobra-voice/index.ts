@@ -10,8 +10,8 @@ type CobraVoiceNative = {
   excludeFromBackup(path: string): boolean;
   /** Settings > Reset: drop waiting sentences and unload the voice */
   reset(): Promise<void>;
-  /** the text of each page of a PDF; fails when it is locked with a password */
-  pdfPages(path: string): Promise<string[]>;
+  /** the text of each page of a PDF and where its lines are (see lib/pdf-text.ts); fails when it is locked with a password */
+  pdfPages(path: string): Promise<{ pages: string[]; lines: number[][] }>;
   /** checks a downloaded model .zip and unpacks it into a folder */
   unpack(zip: string, folder: string, sha256: string): Promise<void>;
   /** loads a model ahead of time; synthesize also does it when needed */
@@ -19,7 +19,8 @@ type CobraVoiceNative = {
   unload(): Promise<void>;
   /** keeps the folder of finished sentences under a size, oldest deleted first */
   trimAudio(folder: string, limitMB: number): Promise<void>;
-  synthesize(kind: EngineKind, path: string, voice: string, text: string, outPath: string): Promise<void>;
+  /** `after`: seconds of silence at the end of the file */
+  synthesize(kind: EngineKind, path: string, voice: string, text: string, after: number, outPath: string): Promise<void>;
   /** iOS keeps Cobra working on an audiobook while other apps are open */
   beginExport(title: string, done: number, total: number): void;
   exportProgress(done: number, note: string): void;
