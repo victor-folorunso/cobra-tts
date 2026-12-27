@@ -27,18 +27,22 @@ export default function PillTabs() {
       <TabSlot style={{ flex: 1 }} />
       <View pointerEvents="box-none" style={[styles.dock, { paddingBottom: insets.bottom + Space.m }, hidden && { display: 'none' }]}>
         <MiniPlayer />
-        <TabList asChild>
-          <Glass radius={Radius.pill} strong style={styles.pill}>
-            {TABS.map((t) => (
-              <TabTrigger key={t.name} name={t.name} href={t.href} asChild>
-                <PillButton sf={t.sf} web={t.web} current={here === t.href}>
-                  {t.label}
-                </PillButton>
-              </TabTrigger>
-            ))}
-          </Glass>
-        </TabList>
+        <Glass radius={Radius.pill} strong style={styles.pill}>
+          {TABS.map((t) => (
+            <TabTrigger key={t.name} name={t.name} asChild>
+              <PillButton sf={t.sf} web={t.web} current={here === t.href}>
+                {t.label}
+              </PillButton>
+            </TabTrigger>
+          ))}
+        </Glass>
       </View>
+      {/* expo-router only learns about tabs listed directly in here; the buttons above open them by name */}
+      <TabList style={{ display: 'none' }}>
+        {TABS.map((t) => (
+          <TabTrigger key={t.name} name={t.name} href={t.href} />
+        ))}
+      </TabList>
     </Tabs>
   );
 }
