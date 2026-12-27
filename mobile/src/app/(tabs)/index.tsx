@@ -87,7 +87,7 @@ export default function Library() {
                 {dl && !dl.error ? 'It keeps downloading while you look around.' : 'A one-time download. Then it reads offline, forever.'}
               </Txt>
             </View>
-            <Icon name="chevron.right" web="forward" size={16} color={C.textDim} />
+            <Icon name="chevron.right" web="chevron_right" size={16} color={C.textDim} />
           </Glass>
         </Pressable>
       ) : null}

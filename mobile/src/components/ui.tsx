@@ -27,6 +27,16 @@ export function Txt({ kind = 'body', style, ...rest }: TxtProps) {
   return <Text style={[styles[kind], style]} {...rest} />;
 }
 
+/** Our short names for symbols that Google's set, used on Android and web, calls something else. */
+const MATERIAL: Record<string, string> = {
+  play: 'play_arrow',
+  waveform: 'graphic_eq',
+  sparkle: 'auto_awesome',
+  copy: 'content_copy',
+  plus: 'add',
+  bug: 'bug_report',
+};
+
 export function Icon({
   name,
   web,
@@ -38,9 +48,10 @@ export function Icon({
   size?: number;
   color?: string;
 }) {
+  const material = (MATERIAL[web ?? ''] ?? web ?? 'circle') as never;
   return (
     <SymbolView
-      name={{ ios: name as never, android: (web ?? 'circle') as never, web: (web ?? 'circle') as never }}
+      name={{ ios: name as never, android: material, web: material }}
       size={size}
       tintColor={color}
       fallback={<Text style={{ color, fontSize: size * 0.8 }}>{fallbackGlyph(web)}</Text>}

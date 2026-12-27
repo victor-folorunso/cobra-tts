@@ -106,6 +106,7 @@ jobs:
           cache: gradle
       - run: npm ci
       - run: npx expo prebuild --platform android --no-install
+      - run: pip install --quiet uiautomator2==3.15.4
       - name: Build the whole app
         run: |
           cd android

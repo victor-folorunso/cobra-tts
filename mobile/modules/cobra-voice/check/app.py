@@ -3,7 +3,9 @@
 app.py <apk> <folder for screenshots>: installs Cobra, downloads the small voice, plays the
 welcome text and goes home while it reads.
 """
-import re, subprocess, sys, time
+import html, re, subprocess, sys, time
+
+import uiautomator2 as u2  # reads the screen while things on it move
 
 APK, OUT = sys.argv[1:3]
 APP = "com.wonderperk.cobratts"
@@ -19,10 +21,9 @@ def shell(command):
 
 def screen():
     """What is on the screen: (text, middle x, middle y)."""
-    shell("uiautomator dump /sdcard/ui.xml")
     found = []
-    for node in re.findall(r"<node [^>]*>", shell("cat /sdcard/ui.xml")):
-        words = [w for w in re.findall(r'(?:text|content-desc)="([^"]*)"', node) if w]
+    for node in re.findall(r"<node [^>]*>", phone.dump_hierarchy()):
+        words = [html.unescape(w) for w in re.findall(r'(?:text|content-desc)="([^"]*)"', node) if w]
         a, b, c, d = map(int, re.search(r'bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', node).groups())
         found += [(w, (a + c) // 2, (b + d) // 2) for w in words]
     return found
@@ -74,6 +75,7 @@ def wait_playing(seconds):
     fail("nothing is playing")
 
 
+phone = u2.connect()
 shell("logcat -c")
 print(adb("install", "-r", APK).decode())
 shell(f"monkey -p {APP} -c android.intent.category.LAUNCHER 1")

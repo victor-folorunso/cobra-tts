@@ -73,7 +73,7 @@ class SampleTextActivity : Activity() {
   override fun onCreate(state: Bundle?) {
     super.onCreate(state)
     val text = when (intent.getStringExtra("language")?.take(2)) {
-      "es" -> "Hola, soy Cobra. Te leo en voz alta."
+      "es", "sp" -> "Hola, soy Cobra. Te leo en voz alta."
       "fr" -> "Bonjour, je suis Cobra. Je lis pour vous à voix haute."
       "it" -> "Ciao, sono Cobra. Leggo per te ad alta voce."
       "pt", "po" -> "Olá, eu sou a Cobra. Eu leio em voz alta para você."
