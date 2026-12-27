@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [xcode-27, macos-26]
+        runner: [xcode-27, macos-26, macos-15]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
@@ -29,6 +29,7 @@ jobs:
           mkdir -p out
           cd mobile/modules/cobra-voice
           xcrun swiftc -O -parse-as-library -swift-version 5 -target arm64-apple-macos15.0 ios/PdfScan.swift check/scan.swift -o "$RUNNER_TEMP/scan"
+          sw_vers
           "$RUNNER_TEMP/scan" check/scans "$GITHUB_WORKSPACE/out"
       - uses: actions/upload-artifact@v4
         if: always()

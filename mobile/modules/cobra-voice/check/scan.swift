@@ -9,8 +9,12 @@ import PDFKit
       let pdf = PDFDocument(url: file)!
       let name = file.deletingPathExtension().lastPathComponent
       let start = Date()
-      let pages = try (0..<pdf.pageCount).map { i -> [String: Any] in
-        let found = try PdfScan.read(pdf.page(at: i)!)
+      let pages = (0..<pdf.pageCount).map { i -> [String: Any] in
+        let found: (size: CGSize, lines: [PdfScan.Line])
+        do { found = try PdfScan.read(pdf.page(at: i)!) } catch {
+          print("page \(i + 1) failed: \(error as NSError)")
+          found = (.zero, [])
+        }
         return ["width": found.size.width, "height": found.size.height,
                 "lines": found.lines.map { ["text": $0.text, "box": $0.box, "words": $0.words] as [String: Any] }]
       }

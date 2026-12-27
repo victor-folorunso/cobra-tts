@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 import { originalPdf, writeDocText, type Doc, type DocKind } from '@/lib/library';
 import { docxToText, HEADING, odtToText, openZip, PART, parts, pptxToText, rtfToText } from '@/lib/office';
 import { layoutToText, withoutFurniture } from '@/lib/pdf-text';
+import { errorText, log } from '@/lib/log';
 import { readScan } from '@/lib/scan';
 import { cleanText, splitSentences } from '@/lib/text';
 
@@ -85,7 +86,12 @@ export async function readPdf(uri: string, onScan: OnScan = () => true) {
   try {
     for (const [n, i] of pictures.entries()) {
       if (!onScan(n, pictures.length)) return null;
-      const page = readScan(await CobraVoice!.scanPage(uri, i));
+      const found = await CobraVoice!.scanPage(uri, i).catch((e) => {
+        log(`page ${i + 1} not read: ${errorText(e)}`); // the others can still be read
+        return null;
+      });
+      if (!found) continue;
+      const page = readScan(found);
       if (!page.text || (mostlyText && page.words.length / 6 < PAGE_OF_WORDS)) continue;
       pages[i] = page.text;
       lines[i] = page.lines;

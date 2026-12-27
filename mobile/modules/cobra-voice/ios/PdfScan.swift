@@ -24,16 +24,18 @@ enum PdfScan {
   static func read(_ page: PDFPage) throws -> (size: CGSize, lines: [Line]) {
     let size = shownSize(page)
     guard size.width > 1, size.height > 1, let picture = self.picture(of: page, size: size) else { return (size, []) }
-    let request = VNRecognizeTextRequest()
-    request.recognitionLevel = .accurate
-    request.usesLanguageCorrection = true
-    request.recognitionLanguages = ["en-US"]
-    try VNImageRequestHandler(cgImage: picture, options: [:]).perform([request])
+    let results: [VNRecognizedTextObservation]
+    do {
+      results = try recognize(picture, onlyProcessor: false)
+    } catch {
+      // the graphics chip can be out of reach, as when Cobra is in the background
+      results = try recognize(picture, onlyProcessor: true)
+    }
 
     let place = { (box: CGRect) -> [Double] in
       [box.minX * size.width, box.maxX * size.width, (1 - box.maxY) * size.height, (1 - box.minY) * size.height].map(Double.init)
     }
-    let lines = (request.results ?? []).compactMap { found -> Line? in
+    let lines = results.compactMap { found -> Line? in
       guard let best = found.topCandidates(1).first, best.confidence > 0.2 else { return nil }
       let text = best.string
       var words: [Double] = []
@@ -46,6 +48,22 @@ enum PdfScan {
       return Line(text: text, box: place(found.boundingBox), words: words)
     }
     return (size, lines)
+  }
+
+  private static func recognize(_ picture: CGImage, onlyProcessor: Bool) throws -> [VNRecognizedTextObservation] {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = true
+    request.recognitionLanguages = ["en-US"]
+    if onlyProcessor {
+      for (stage, devices) in try request.supportedComputeStageDevices {
+        for device in devices {
+          if case .cpu = device { request.setComputeDevice(device, for: stage) }
+        }
+      }
+    }
+    try VNImageRequestHandler(cgImage: picture, options: [:]).perform([request])
+    return request.results ?? []
   }
 
   private static func picture(of page: PDFPage, size: CGSize) -> CGImage? {

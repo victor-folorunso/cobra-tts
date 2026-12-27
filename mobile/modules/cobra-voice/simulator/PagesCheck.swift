@@ -114,7 +114,11 @@ final class CheckScene: UIResponder, UIWindowSceneDelegate {
     let long = pdf("long", pages: 12)
     step("mount, turning from the start")
     // page 4 plays a scan: its words are where this file says, here on the fifth line
-    let words = (0..<6).flatMap { [Double(195 + $0 * 5), 4, 0.1 + Double($0) * 0.12, 0.2 + Double($0) * 0.12, 0.183, 0.21] }
+    var words: [Double] = []
+    for i in 0..<6 {
+      let left = 0.1 + Double(i) * 0.12
+      words += [Double(195 + i * 5), 4, left, left + 0.1, 0.183, 0.21]
+    }
     let scan = FileManager.default.temporaryDirectory.appendingPathComponent("scan.json")
     try? JSONEncoder().encode(["3": words]).write(to: scan)
     var view = mountPdf(long, turns: true, scan: scan.path)
