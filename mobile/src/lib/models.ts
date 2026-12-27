@@ -6,7 +6,7 @@ import { DICTIONARY_BASE, DICTIONARY_FILES, KOKORO_BASE, KOKORO_FILES } from '@/
 import { CobraVoice, type EngineKind } from '../../modules/cobra-voice';
 
 /** Heading a voice is listed under on the Voices screen. */
-export type VoiceGroup = 'United States' | 'United Kingdom' | 'Characters';
+export type VoiceGroup = 'United States' | 'United Kingdom' | 'Characters' | 'Spanish' | 'French' | 'Italian' | 'Portuguese (Brazil)';
 export type Voice = {
   /** the name the engine knows it by */
   id: string;
@@ -101,9 +101,19 @@ const IPHONE_MODELS: VoiceModel[] = [
  * same voices; its Phonon has five of its own.
  */
 const HUB = 'https://huggingface.co/litert-community/';
+const OTHER_LANGUAGES: Voice[] = [
+  { id: 'ef_dora', name: 'Dora', group: 'Spanish', gender: 'Female' },
+  { id: 'em_alex', name: 'Alex', group: 'Spanish', gender: 'Male' },
+  { id: 'ff_siwis', name: 'Siwis', group: 'French', gender: 'Female' },
+  { id: 'if_sara', name: 'Sara', group: 'Italian', gender: 'Female' },
+  { id: 'im_nicola', name: 'Nicola', group: 'Italian', gender: 'Male' },
+  { id: 'pf_dora', name: 'Dora', group: 'Portuguese (Brazil)', gender: 'Female' },
+  { id: 'pm_alex', name: 'Alex', group: 'Portuguese (Brazil)', gender: 'Male' },
+];
 const ANDROID_MODELS: VoiceModel[] = [
   {
     ...IPHONE_MODELS[0],
+    voices: [...IPHONE_MODELS[0].voices, ...OTHER_LANGUAGES],
     files: [
       {
         url: `${HUB}Kokoro-82M/resolve/8129e71b215716f408fc459ffc4b39cb98c9b8e0/kokoro_int8_fp16.litertlm`,

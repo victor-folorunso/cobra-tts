@@ -99,6 +99,9 @@ class SystemVoiceService : TextToSpeechService() {
   companion object {
     private const val LONGEST = 280
 
+    /** A full stop that Android takes for the end of a sentence: "Mr. Hale", "No. 5", "J. Moss" */
+    private val NOT_THE_END = Regex("(?:^|[\\s(\"“‘'])(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|Mt|Gen|Col|Capt|Lt|Sgt|Rev|Hon|vs|No|Nos|Fig|Vol|pp?|[A-HJ-Z])\\.\\s*$")
+
     /** Where each sentence starts and ends, so that speaking starts after the first one is made. */
     fun sentences(text: String, locale: Locale): List<Pair<Int, Int>> {
       val out = mutableListOf<Pair<Int, Int>>()
@@ -106,6 +109,10 @@ class SystemVoiceService : TextToSpeechService() {
       var from = marks.first()
       var to = marks.next()
       while (to != BreakIterator.DONE) {
+        if (to < text.length && NOT_THE_END.containsMatchIn(text.substring(maxOf(from, to - 12), to))) {
+          to = marks.next()
+          continue
+        }
         while (to - from > LONGEST) {
           val piece = text.substring(from, from + LONGEST)
           val comma = piece.indexOfLast { it in ",;:" }

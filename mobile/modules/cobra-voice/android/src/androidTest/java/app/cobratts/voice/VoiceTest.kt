@@ -53,7 +53,11 @@ class VoiceTest {
     "quote" to "“Come here,” she said, “and close the door.”",
     "dash" to "The house — old and cold — stood on the hill.",
     "long" to "Mr. Hale had warned her about this, of course; but warnings are easily forgotten when the kettle is on, the rain is falling, and nobody is there to remind you.",
-    "number" to "It cost $1,250 in 1998, and 3.5 percent more a year later.",
+    "number" to "It cost ${'$'}1,250 in 1998, and 3.5 percent more a year later.",
+    "price2" to "It cost 1,250 dollars in 1998, and nobody paid it.",
+    "price3" to "It cost 1250 dollars in 1998, and nobody paid it.",
+    "price4" to "The prices were ${'$'}15, ${'$'}3.99, ${'$'}900, £2,400 and €12,000 that day.",
+    "large" to "About 48,300 people lived there, and 1,250 of them left.",
   )
 
   @Test
@@ -66,6 +70,9 @@ class VoiceTest {
     speak("kokoro", "ff_siwis", "french", "Bonjour à tous. Aujourd'hui, il fait beau et nous allons lire un livre dans le jardin, sans bruit.")
     speak("kokoro", "if_sara", "italian", "Buongiorno a tutti. Oggi c'è il sole e leggeremo un libro in giardino, senza fretta e senza rumore.")
     speak("kokoro", "pf_dora", "portuguese", "Bom dia a todos. Hoje faz sol e vamos ler um livro no jardim, sem pressa e sem barulho.")
+    speak("kokoro", "em_alex", "spanish", "Hola, soy Alex. Puedo leer tus libros, artículos y notas en voz alta, incluso sin internet.")
+    speak("kokoro", "im_nicola", "italian", "Ciao, sono Nicola. Posso leggere i tuoi libri, articoli e appunti ad alta voce, anche senza internet.")
+    speak("kokoro", "pm_alex", "portuguese", "Olá, eu sou Alex. Posso ler seus livros, artigos e notas em voz alta, mesmo sem internet.")
   }
 
   @Test
@@ -84,6 +91,13 @@ class VoiceTest {
     val seconds = AudiobookFile.join(parts, File(out, "book.m4a"))
     say("audiobook: %.2f s from %.2f s of sound".format(seconds, (made + 1) * 2))
     assertEquals((made + 1) * 2, seconds, 0.5)
+  }
+
+  @Test
+  fun sentences() {
+    val text = "Mr. Hale came at 5 p.m. with J. Moss. Dr. No was out. Was he? Yes."
+    val found = SystemVoiceService.sentences(text, Locale.US).map { (from, to) -> text.substring(from, to).trim() }
+    assertEquals(listOf("Mr. Hale came at 5 p.m. with J. Moss.", "Dr. No was out.", "Was he?", "Yes."), found)
   }
 
   @Test

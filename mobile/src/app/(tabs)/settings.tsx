@@ -28,6 +28,13 @@ function deviceInfo() {
   ].join('\n');
 }
 
+/** Android's own list of voices for all apps; some phones only have it under Accessibility. */
+function openSpeechSettings() {
+  Linking.sendIntent('com.android.settings.TTS_SETTINGS')
+    .catch(() => Linking.sendIntent('android.settings.ACCESSIBILITY_SETTINGS'))
+    .catch(() => Alert.alert('Not found', "Look for “Text-to-speech” in your phone's settings."));
+}
+
 export default function Settings() {
   const { settings, setRate, resetVoice } = usePlayer();
   const [copied, setCopied] = useState(false);
@@ -117,66 +124,86 @@ export default function Settings() {
 
       <ReadingSettings />
 
-      <Txt kind="label">Support Cobra</Txt>
-      <Glass style={[styles.group, { padding: Space.l, gap: Space.m }]}>
-        <Txt kind="dim">
-          Cobra is free, with no ads and no account, and it always will be. If it helps you, a tip keeps it going. Tips
-          unlock nothing extra.
-        </Txt>
-        {TIPS.map((t) => {
-          const price = tips?.products.find((p) => p.id === t.sku)?.displayPrice;
-          return (
-            <Pressable
-              key={t.sku}
-              accessibilityRole="button"
-              disabled={!price || !!tips?.busy}
-              onPress={() => {
-                tap();
-                tip(t.sku);
-              }}
-              style={({ pressed }) => [styles.tip, pressed && { opacity: 0.7 }]}>
-              <Txt style={{ flex: 1, fontWeight: '700' }}>{t.name}</Txt>
-              {price ? (
-                <View style={styles.price}>
-                  {tips?.busy === t.sku ? (
-                    <ActivityIndicator size="small" color={C.accentInk} />
-                  ) : (
-                    <Txt style={{ fontWeight: '800', color: C.accentInk }}>{price}</Txt>
-                  )}
-                </View>
-              ) : null}
-            </Pressable>
-          );
-        })}
-        {tips && !tips.products.length ? (
-          tips.loading ? (
-            <Txt kind="dim" style={{ fontSize: 12 }}>
-              Getting prices from the App Store…
+      {Platform.OS === 'android' ? (
+        <>
+          <Txt kind="label">Your phone’s voice</Txt>
+          <Glass style={styles.group}>
+            <Row
+              icon="speaker.wave.2.fill"
+              web="record_voice_over"
+              title="Use Cobra in other apps"
+              detail="Opens your phone’s text-to-speech settings. Choose Cobra TTS as the preferred engine, and other apps read with the voice you picked here."
+              onPress={openSpeechSettings}
+            />
+          </Glass>
+        </>
+      ) : null}
+
+      {/* tips go through the App Store */}
+      {Platform.OS !== 'android' ? (
+        <>
+          <Txt kind="label">Support Cobra</Txt>
+          <Glass style={[styles.group, { padding: Space.l, gap: Space.m }]}>
+            <Txt kind="dim">
+              Cobra is free, with no ads and no account, and it always will be. If it helps you, a tip keeps it going. Tips
+              unlock nothing extra.
             </Txt>
-          ) : (
-            <Pressable accessibilityRole="button" hitSlop={10} onPress={() => startTips()}>
-              <Txt kind="dim" style={{ fontSize: 12 }}>
-                The App Store did not send the prices. <Txt style={styles.link}>Try again</Txt>
-              </Txt>
-            </Pressable>
-          )
-        ) : null}
-        {thanked ? (
-          <View style={{ gap: Space.s }}>
-            <Txt style={{ color: C.accent, fontWeight: '700' }}>Thank you! That means a lot.</Txt>
-            {thanked.personal ? (
-              <>
-                <Txt kind="dim">
-                  Would you like a personal thank-you email from Victor? Send a short email and he will reply to that address. This is
-                  optional.
+            {TIPS.map((t) => {
+              const price = tips?.products.find((p) => p.id === t.sku)?.displayPrice;
+              return (
+                <Pressable
+                  key={t.sku}
+                  accessibilityRole="button"
+                  disabled={!price || !!tips?.busy}
+                  onPress={() => {
+                    tap();
+                    tip(t.sku);
+                  }}
+                  style={({ pressed }) => [styles.tip, pressed && { opacity: 0.7 }]}>
+                  <Txt style={{ flex: 1, fontWeight: '700' }}>{t.name}</Txt>
+                  {price ? (
+                    <View style={styles.price}>
+                      {tips?.busy === t.sku ? (
+                        <ActivityIndicator size="small" color={C.accentInk} />
+                      ) : (
+                        <Txt style={{ fontWeight: '800', color: C.accentInk }}>{price}</Txt>
+                      )}
+                    </View>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+            {tips && !tips.products.length ? (
+              tips.loading ? (
+                <Txt kind="dim" style={{ fontSize: 12 }}>
+                  Getting prices from the App Store…
                 </Txt>
-                <Button label="Get a thank-you email" icon="envelope.fill" webIcon="mail" onPress={() => askForThanks(thanked.name)} />
-              </>
+              ) : (
+                <Pressable accessibilityRole="button" hitSlop={10} onPress={() => startTips()}>
+                  <Txt kind="dim" style={{ fontSize: 12 }}>
+                    The App Store did not send the prices. <Txt style={styles.link}>Try again</Txt>
+                  </Txt>
+                </Pressable>
+              )
             ) : null}
-          </View>
-        ) : null}
-        {tips?.error ? <Txt style={{ color: C.danger, fontSize: 12 }}>{tips.error}</Txt> : null}
-      </Glass>
+            {thanked ? (
+              <View style={{ gap: Space.s }}>
+                <Txt style={{ color: C.accent, fontWeight: '700' }}>Thank you! That means a lot.</Txt>
+                {thanked.personal ? (
+                  <>
+                    <Txt kind="dim">
+                      Would you like a personal thank-you email from Victor? Send a short email and he will reply to that address. This is
+                      optional.
+                    </Txt>
+                    <Button label="Get a thank-you email" icon="envelope.fill" webIcon="mail" onPress={() => askForThanks(thanked.name)} />
+                  </>
+                ) : null}
+              </View>
+            ) : null}
+            {tips?.error ? <Txt style={{ color: C.danger, fontSize: 12 }}>{tips.error}</Txt> : null}
+          </Glass>
+        </>
+      ) : null}
 
       <Txt kind="label">Contribute</Txt>
       <Glass style={styles.group}>

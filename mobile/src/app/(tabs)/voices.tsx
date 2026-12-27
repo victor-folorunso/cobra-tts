@@ -26,15 +26,31 @@ import { usePlayer } from '@/state/player';
 
 import { CobraVoice, neuralAvailable } from '../../../modules/cobra-voice';
 
-const testLine = (v: Voice) =>
-  v.group === 'Characters'
-    ? `${v.name}, at your service. Shall I read to you?`
-    : `Hi, I'm ${v.name}. I can read your books, articles and notes out loud, even with no internet.`;
+function testLine({ name, group }: Voice) {
+  switch (group) {
+    case 'Characters':
+      return `${name}, at your service. Shall I read to you?`;
+    case 'Spanish':
+      return `Hola, soy ${name}. Puedo leer tus libros, artículos y notas en voz alta, incluso sin internet.`;
+    case 'French':
+      return `Bonjour, je suis ${name}. Je peux lire vos livres, vos articles et vos notes à voix haute, même sans internet.`;
+    case 'Italian':
+      return `Ciao, sono ${name}. Posso leggere i tuoi libri, articoli e appunti ad alta voce, anche senza internet.`;
+    case 'Portuguese (Brazil)':
+      return `Olá, eu sou ${name}. Posso ler seus livros, artigos e notas em voz alta, mesmo sem internet.`;
+    default:
+      return `Hi, I'm ${name}. I can read your books, articles and notes out loud, even with no internet.`;
+  }
+}
 
 const GROUPS: { name: VoiceGroup; mark: string }[] = [
   { name: 'United States', mark: '🇺🇸' },
   { name: 'United Kingdom', mark: '🇬🇧' },
   { name: 'Characters', mark: '🎭' },
+  { name: 'Spanish', mark: '🇪🇸' },
+  { name: 'French', mark: '🇫🇷' },
+  { name: 'Italian', mark: '🇮🇹' },
+  { name: 'Portuguese (Brazil)', mark: '🇧🇷' },
 ];
 
 export default function Voices() {
@@ -176,7 +192,7 @@ export default function Voices() {
         ? GROUPS.map(({ name, mark }) => {
             const list = model.voices.filter((v) => v.group === name);
             if (!list.length) return null;
-            const genders = name === 'Characters' ? [undefined] : (['Female', 'Male'] as const);
+            const genders = name === 'Characters' ? [undefined] : (['Female', 'Male'] as const).filter((g) => list.some((v) => v.gender === g));
             return (
               <Glass key={name} style={styles.card}>
                 <Txt style={{ fontWeight: '800', fontSize: 17 }}>
