@@ -6,6 +6,9 @@ HOW TO TEST
 3. The first time, the iPhone takes up to a minute to prepare the voice. Then Cobra introduces itself.
 4. In Library, open "Welcome to Cobra", a PDF, an EPUB or a text file, or tap Paste. Press play.
 5. Voices: tap a name to hear it and use it.
+6. In an open PDF, tap Original to see its real pages. Reading can scroll or turn pages like a book (Settings).
+7. In an open document, tap Audiobook to turn it into one sound file that can be shared. On iOS 26 and later this can carry on in the background, with Apple's own progress display.
+8. Widget: add "Continue reading" to the Home Screen. It shows the last document, and its button plays and pauses.
 
 DOWNLOADS
 The app downloads voice model data only (Core ML models, voice files and pronunciation dictionaries) from Hugging Face and GitHub. It downloads no code and no features.

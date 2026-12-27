@@ -16,10 +16,17 @@ FREE, AND THAT IS IT
 
 MADE FOR LISTENING
 • Opens PDF, Word, EPUB, PowerPoint, RTF, web pages and plain text, or anything you paste
-• Highlights each word as it is read; tap any line to jump there
+• Highlights each word as it is read, in the colour you like; tap any line to jump there
+• Shows the original pages of a PDF, or just the text
+• Scroll, or turn the pages like a book
 • Speed from 0.5x to 3x
 • Keeps reading with the phone locked or in another app
 • Remembers where you stopped in every document
+• A Home Screen widget to pick up where you left off
+
+MAKE AN AUDIOBOOK
+• Turn a whole document into one sound file, in the voice you choose
+• Keep it, or share it to any app that plays audio
 
 GOOD TO KNOW
 • Cobra reads English

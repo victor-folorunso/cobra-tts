@@ -7,7 +7,7 @@ A free, open-source reader that speaks. Cobra reads your books, PDFs, articles a
   - [Phonon 31M](https://github.com/gradium-ai/xn-ptts) by Gradium (code MIT or Apache-2.0, model Apache-2.0).
 - **App**: Expo / React Native (`mobile/`), with a native iOS module in `mobile/modules/cobra-voice` ([credits](mobile/modules/cobra-voice/ios/NOTICE.md)).
 
-Status: early TestFlight builds, iPhone first.
+Status: iPhone version 1.0 is in final testing. Android is being built.
 
 ## Develop
 
