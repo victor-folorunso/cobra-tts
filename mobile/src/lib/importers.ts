@@ -5,16 +5,20 @@ import { Platform } from 'react-native';
 import { originalPdf, writeDocText, type Doc, type DocKind } from '@/lib/library';
 import { docxToText, HEADING, odtToText, openZip, PART, parts, pptxToText, rtfToText } from '@/lib/office';
 import { layoutToText, withoutFurniture } from '@/lib/pdf-text';
+import { readScan } from '@/lib/scan';
 import { cleanText, splitSentences } from '@/lib/text';
 
 import { CobraVoice } from '../../modules/cobra-voice';
 
-/** A PDF as it was opened, and the text of each page. */
-export type Original = { uri: string; pages: string[] };
+/** A PDF as it was opened, the text of each page, and where the words are on pages that are only pictures. */
+export type Original = { uri: string; pages: string[]; scan?: Record<string, number[]> };
 export type Imported = { title: string; kind: DocKind; text: string; original?: Original };
 
-/** Opens the system file picker and turns the chosen file into plain text. */
-export async function pickAndImport(): Promise<Imported | null> {
+/** Told about every scanned page that has been read. Reading stops when it returns false. */
+export type OnScan = (done: number, total: number) => boolean;
+
+/** Opens the system file picker and turns the chosen file into plain text. Null when the person changed their mind. */
+export async function pickAndImport(onScan: OnScan): Promise<Imported | null> {
   const res = await DocumentPicker.getDocumentAsync({
     type: ['application/pdf', 'application/epub+zip', 'text/plain', 'text/markdown', 'text/html', 'application/xhtml+xml', '*/*'],
     copyToCacheDirectory: true,
@@ -25,23 +29,25 @@ export async function pickAndImport(): Promise<Imported | null> {
   const name = asset.name ?? 'Untitled';
   const ext = name.split('.').pop()?.toLowerCase() ?? '';
   const title = name.replace(/\.[^.]+$/, '');
-  const { kind, text, original } = await readFile(asset.uri, ext);
+  const read = await readFile(asset.uri, ext, onScan);
+  if (!read) return null;
+  const { kind, text, original } = read;
   if (!/[\p{L}\p{N}]/u.test(text)) {
     throw new Error(
       kind === 'pdf'
-        ? 'This PDF has no text in it. It is probably a scan, and Cobra cannot read pictures of pages yet.'
+        ? 'Cobra found no text in this PDF, also not in its pictures.'
         : 'There is no text to read in this file.',
     );
   }
   return original ? { title, kind, text, original } : { title, kind, text };
 }
 
-async function readFile(uri: string, ext: string): Promise<Omit<Imported, 'title'>> {
+async function readFile(uri: string, ext: string, onScan: OnScan): Promise<Omit<Imported, 'title'> | null> {
   if (ext === 'epub') return { kind: 'epub', text: await epubToText(await readBytes(uri)) };
   if (ext === 'pdf') {
     if (!CobraVoice) throw new Error('Cobra opens PDFs in the iPhone app.');
-    const { text, pages } = await readPdf(uri);
-    return { kind: 'pdf', text, original: { uri, pages } };
+    const pdf = await readPdf(uri, onScan);
+    return pdf && { kind: 'pdf', text: pdf.text, original: { uri, pages: pdf.pages, scan: pdf.scan } };
   }
   if (ext === 'docx') return { kind: 'docx', text: await docxToText(await readBytes(uri), decodeEntities) };
   if (ext === 'odt') return { kind: 'odt', text: await odtToText(await readBytes(uri), decodeEntities) };
@@ -61,13 +67,41 @@ const UNSUPPORTED = 'Cobra cannot read this kind of file. It opens PDF, Word, EP
 const NOT_TEXT =
   /^(rtfd|xlsx?|numbers|mobi|azw3?|kfx|zip|rar|7z|jpe?g|png|heic|gif|webp|mp3|m4a|m4b|wav|mp4|mov)$/;
 
-/** The text of a PDF, put together from where its lines are printed, and that of each page. */
-export async function readPdf(uri: string) {
+const letterCount = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, '').length;
+/** A page with fewer letters is taken for a picture. */
+const HAS_TEXT = 12;
+/** In a PDF that has text, a picture is only read when it holds this many words: a page, not a drawing. */
+const PAGE_OF_WORDS = 40;
+
+/**
+ * The text of a PDF, put together from where its lines are printed, and that of each page.
+ * Pages that are only pictures (scans) are read too. Null when `onScan` stopped it.
+ */
+export async function readPdf(uri: string, onScan: OnScan = () => true) {
   const { pages, lines } = await CobraVoice!.pdfPages(uri);
+  const pictures = pages.flatMap((text, i) => (letterCount(text) < HAS_TEXT ? [i] : []));
+  const mostlyText = pictures.length < pages.length * 0.2;
+  const scan: Record<string, number[]> = {};
+  try {
+    for (const [n, i] of pictures.entries()) {
+      if (!onScan(n, pictures.length)) return null;
+      const page = readScan(await CobraVoice!.scanPage(uri, i));
+      if (!page.text || (mostlyText && page.words.length / 6 < PAGE_OF_WORDS)) continue;
+      pages[i] = page.text;
+      lines[i] = page.lines;
+      scan[i] = page.words;
+    }
+  } finally {
+    if (pictures.length) CobraVoice!.endScan().catch(() => {});
+  }
+  return { pages, scan: Object.keys(scan).length ? scan : undefined, text: textOf(pages, lines) };
+}
+
+function textOf(pages: string[], lines: number[][]) {
   const text = layoutToText(pages, lines);
   // some PDFs do not say where their words are
   const letters = (s: string) => s.replace(/\s/g, '').length;
-  return { pages, text: letters(text) < letters(pages.join('')) * 0.7 ? pdfPagesToText(pages) : text };
+  return letters(text) < letters(pages.join('')) * 0.7 ? pdfPagesToText(pages) : text;
 }
 
 /** Raise this when PDFs already in the library should be read again. */
@@ -78,17 +112,18 @@ export const PDF_LAYOUT = 2;
  * place in it where reading had got to. Returns null when nothing has to change.
  */
 export async function rereadPdf(doc: Doc, oldText: string): Promise<Doc | null> {
-  if (!doc.original || (doc.layout ?? 1) >= PDF_LAYOUT || !CobraVoice) return null;
-  const text = cleanText((await readPdf(originalPdf(doc.id))).text);
-  const letters = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, '').length;
+  // scanned pages take long to read, and an older Cobra never read them
+  if (!doc.original || doc.scanned || (doc.layout ?? 1) >= PDF_LAYOUT || !CobraVoice) return null;
+  const { pages, lines } = await CobraVoice.pdfPages(originalPdf(doc.id));
+  const text = cleanText(textOf(pages, lines));
   const old = splitSentences(oldText);
   const sentences = splitSentences(text);
   // never trade a text for a much shorter one
-  if (letters(text) < letters(oldText) * 0.8) return { ...doc, layout: PDF_LAYOUT };
-  const read = letters(old.slice(0, doc.position).join('')) * (letters(text) / Math.max(1, letters(oldText)));
+  if (letterCount(text) < letterCount(oldText) * 0.8) return { ...doc, layout: PDF_LAYOUT };
+  const read = letterCount(old.slice(0, doc.position).join('')) * (letterCount(text) / Math.max(1, letterCount(oldText)));
   let position = 0;
   for (let sum = 0; position < sentences.length - 1; position++) {
-    sum += letters(sentences[position]);
+    sum += letterCount(sentences[position]);
     if (sum > read) break;
   }
   await writeDocText(doc.id, text);

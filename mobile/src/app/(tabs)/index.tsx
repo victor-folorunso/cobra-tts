@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { Glass } from '@/components/glass';
@@ -25,11 +25,19 @@ export default function Library() {
   const [pasting, setPasting] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [busy, setBusy] = useState(false);
+  /** scanned pages read so far */
+  const [scan, setScan] = useState<{ done: number; total: number } | null>(null);
+  const stopScan = useRef(false);
 
   async function importFile() {
+    if (busy) return;
     try {
       setBusy(true);
-      const res = await pickAndImport();
+      stopScan.current = false;
+      const res = await pickAndImport((done, total) => {
+        if (!stopScan.current) setScan({ done, total });
+        return !stopScan.current;
+      });
       if (!res) return;
       const doc = await addDoc(res.title, res.kind, res.text, res.original);
       await open(doc, false);
@@ -38,6 +46,7 @@ export default function Library() {
       notify('Could not open that file', e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+      setScan(null);
     }
   }
 
@@ -95,6 +104,28 @@ export default function Library() {
           <Button label="Paste" icon="doc.on.clipboard" webIcon="copy" variant="ghost" onPress={() => setPasting((p) => !p)} />
         </View>
       </Glass>
+
+      {scan ? (
+        <Glass style={{ padding: Space.l, gap: Space.m }}>
+          <Txt style={{ fontWeight: '800' }}>
+            Reading scanned page {Math.min(scan.done + 1, scan.total)} of {scan.total}…
+          </Txt>
+          <Txt kind="dim">These pages are pictures, so Cobra reads the words off them first. You only wait for this once. Keep Cobra open.</Txt>
+          <View style={styles.track}>
+            <View style={[styles.fill, { width: `${(scan.done / scan.total) * 100}%` }]} />
+          </View>
+          <Button
+            label="Stop"
+            icon="xmark"
+            webIcon="close"
+            variant="ghost"
+            onPress={() => {
+              stopScan.current = true;
+              setScan(null);
+            }}
+          />
+        </Glass>
+      ) : null}
 
       {pasting ? (
         <Glass style={{ padding: Space.l, gap: Space.m }}>
@@ -177,6 +208,8 @@ function kindLabel(kind: Doc['kind']) {
 const styles = StyleSheet.create({
   voiceBanner: { flexDirection: 'row', alignItems: 'center', gap: Space.m, padding: Space.l },
   hero: { padding: Space.xl, gap: Space.s },
+  track: { height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.10)', overflow: 'hidden' },
+  fill: { height: 6, borderRadius: 3, backgroundColor: C.accent },
   heroButtons: { flexDirection: 'row', gap: Space.s, marginTop: Space.m },
   input: { color: C.text, minHeight: 140, fontSize: 16, textAlignVertical: 'top' },
   card: { flexDirection: 'row', alignItems: 'center', gap: Space.m, padding: Space.m, borderRadius: Radius.m },

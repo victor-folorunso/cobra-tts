@@ -4,12 +4,14 @@ import { type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react
 
 import { pagesAvailable, type PageInfo } from '@/components/book-pages';
 import { highlightColor, type HighlightStyle } from '@/lib/highlight';
-import { originalPdf, readPdfPages } from '@/lib/library';
+import { originalPdf, pdfScan, readPdfPages } from '@/lib/library';
 import { cobraVoice } from '@/lib/neural';
 import { findPlaces, type PdfPlaces } from '@/lib/pdf-places';
 
 type NativeProps = {
   file: string;
+  /** where the words are on scanned pages */
+  scan: string;
   turns: boolean;
   sentence: number[];
   word: number[];
@@ -73,6 +75,8 @@ export function PdfPages({
   }, [docId, sentences, onProblem]);
   const places = found?.sentences === sentences ? found.places : null;
 
+  const scan = useMemo(() => pdfScan(docId), [docId]);
+
   const whole = useMemo(() => {
     if (!places) return NONE;
     // a sentence that is not on the page keeps the place of the one before it
@@ -93,6 +97,7 @@ export function PdfPages({
     <NativePdf
       style={style}
       file={originalPdf(docId)}
+      scan={scan}
       turns={turns}
       sentence={onThePage ? whole : NONE}
       word={painted}

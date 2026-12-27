@@ -95,11 +95,12 @@ final class CheckScene: UIResponder, UIWindowSceneDelegate {
     return url.path
   }
 
-  private func mountPdf(_ path: String, turns: Bool) -> PdfBookView {
+  private func mountPdf(_ path: String, turns: Bool, scan: String = "") -> PdfBookView {
     let view = PdfBookView()
     view.onPage.heard = { [weak self] in self?.last = "page \($0["page"]!) of \($0["pages"]!) following \($0["following"]!)" }
     view.onProblem.heard = { [weak self] _ in self?.last = "could not open" }
     view.path = path
+    view.scan = scan
     view.turns = turns
     view.spot = [0, 0, 10]
     view.sentence = [0, 0, 40]
@@ -112,7 +113,11 @@ final class CheckScene: UIResponder, UIWindowSceneDelegate {
   @MainActor private func runPdf() async {
     let long = pdf("long", pages: 12)
     step("mount, turning from the start")
-    var view = mountPdf(long, turns: true)
+    // page 4 plays a scan: its words are where this file says, here on the fifth line
+    let words = (0..<6).flatMap { [Double(195 + $0 * 5), 4, 0.1 + Double($0) * 0.12, 0.2 + Double($0) * 0.12, 0.183, 0.21] }
+    let scan = FileManager.default.temporaryDirectory.appendingPathComponent("scan.json")
+    try? JSONEncoder().encode(["3": words]).write(to: scan)
+    var view = mountPdf(long, turns: true, scan: scan.path)
     await wait(1.5)
     step("scroll instead")
     view.turns = false

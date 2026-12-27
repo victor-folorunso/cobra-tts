@@ -329,9 +329,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         await writeDocText(doc.id, text);
         if (original) {
           // without it the text can still be read, so a full phone is no reason to refuse the PDF
-          await keepOriginalPdf(doc.id, original.uri, original.pages)
+          await keepOriginalPdf(doc.id, original.uri, original.pages, original.scan)
             .then(() => {
               doc.original = true;
+              if (original.scan) doc.scanned = true;
               doc.layout = PDF_LAYOUT;
             })
             .catch((e) => log(`original PDF not kept: ${errorText(e)}`));

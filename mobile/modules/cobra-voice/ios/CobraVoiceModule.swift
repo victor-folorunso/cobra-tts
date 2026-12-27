@@ -11,6 +11,10 @@ public class CobraVoiceModule: Module {
 
   private let keeper = ExportKeeper()
 
+  /// The PDF whose scanned pages are being read. Only touched on `scans`.
+  private var scanned: (path: String, pdf: PDFDocument)?
+  private let scans = DispatchQueue(label: "app.cobratts.scans", qos: .userInitiated)
+
   private static let stateLock = NSLock()
   private static var _epoch = 0
   /// Bumped by Settings > Reset: sentences asked for before it are dropped.
@@ -116,6 +120,36 @@ public class CobraVoiceModule: Module {
         }
         let found = PdfLines.read(pdf)
         promise.resolve(["pages": found.pages, "lines": found.lines] as [String: Any])
+      }
+    }
+
+    /// Reads one page that is only a picture: its size and the lines printed on it.
+    AsyncFunction("scanPage") { (path: String, index: Int, promise: Promise) in
+      self.scans.async {
+        if self.scanned?.path != path {
+          self.scanned = PDFDocument(url: Self.fileURL(path)).map { (path, $0) }
+        }
+        guard let page = self.scanned?.pdf.page(at: index) else {
+          promise.reject("E_SCAN", "Page \(index + 1) could not be opened.")
+          return
+        }
+        do {
+          let found = try autoreleasepool { try PdfScan.read(page) }
+          promise.resolve([
+            "width": Double(found.size.width), "height": Double(found.size.height),
+            "lines": found.lines.map { ["text": $0.text, "box": $0.box, "words": $0.words] as [String: Any] },
+          ] as [String: Any])
+        } catch {
+          promise.reject("E_SCAN", Self.message(error))
+        }
+      }
+    }
+
+    /// Lets go of the PDF that was being read.
+    AsyncFunction("endScan") { (promise: Promise) in
+      self.scans.async {
+        self.scanned = nil
+        promise.resolve(nil)
       }
     }
 

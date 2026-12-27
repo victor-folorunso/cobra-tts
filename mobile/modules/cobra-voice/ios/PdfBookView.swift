@@ -11,12 +11,17 @@ private final class PdfFile {
   private let reading: PDFDocument
   private let drawing: PDFDocument
   private let queue = DispatchQueue(label: "cobra.pdf.pages", qos: .userInitiated)
+  /// Words of pages that are only pictures: first character, length, then the left, right, top
+  /// and bottom edge as parts of the page (0 to 1).
+  private let scanned: [Int: [Double]]
 
-  init?(url: URL) {
+  init?(url: URL, scan: URL?) {
     guard let reading = PDFDocument(url: url), let drawing = PDFDocument(url: url),
           !reading.isLocked, reading.pageCount > 0 else { return nil }
     self.reading = reading
     self.drawing = drawing
+    let words = scan.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode([String: [Double]].self, from: $0) }
+    scanned = Dictionary(uniqueKeysWithValues: (words ?? [:]).compactMap { key, value in Int(key).map { ($0, value) } })
     sizes = (0..<reading.pageCount).map { i in
       guard let page = reading.page(at: i) else { return CGSize(width: 612, height: 792) }
       let size = page.bounds(for: pageBox).size
@@ -67,6 +72,7 @@ private final class PdfFile {
 
   /// A box around each line of the marked characters: [page, first, length, page, ...].
   func boxes(_ marks: [Int], page index: Int, size: CGSize) -> [CGRect] {
+    if let words = scanned[index] { return boxes(marks, words: words, page: index, size: size) }
     guard let page = reading.page(at: index) else { return [] }
     let map = toView(index, page, size: size)
     var out: [CGRect] = []
@@ -82,8 +88,36 @@ private final class PdfFile {
     return out
   }
 
+  private func box(_ words: [Double], _ i: Int, _ size: CGSize) -> CGRect {
+    CGRect(x: words[i + 2] * size.width, y: words[i + 4] * size.height,
+           width: (words[i + 3] - words[i + 2]) * size.width, height: (words[i + 5] - words[i + 4]) * size.height)
+  }
+
+  /// The marked words of a scanned page, those next to each other in one box.
+  private func boxes(_ marks: [Int], words: [Double], page index: Int, size: CGSize) -> [CGRect] {
+    var out: [CGRect] = []
+    for m in stride(from: 0, to: marks.count - 2, by: 3) where marks[m] == index {
+      let (from, to) = (Double(marks[m + 1]), Double(marks[m + 1] + marks[m + 2]))
+      var line = CGRect.null
+      for i in stride(from: 0, to: words.count - 5, by: 6) where words[i] < to && words[i] + words[i + 1] > from {
+        let next = box(words, i, size)
+        let together = !line.isNull && next.minX >= line.minX && abs(next.midY - line.midY) < line.height * 0.6
+          && next.minX - line.maxX < line.height * 3
+        if !together, !line.isNull { out.append(line) }
+        line = together ? line.union(next) : next
+      }
+      if !line.isNull { out.append(line) }
+    }
+    return out
+  }
+
   /// The character of the page under a point, or nil when no text is near it.
   func character(_ index: Int, at point: CGPoint, size: CGSize) -> Int? {
+    if let words = scanned[index] {
+      let near = stride(from: 0, to: words.count - 5, by: 6).map { (Int(words[$0]), box(words, $0, size)) }
+        .filter { $0.1.insetBy(dx: -24, dy: -16).contains(point) }
+      return near.min { hypot($0.1.midX - point.x, $0.1.midY - point.y) < hypot($1.1.midX - point.x, $1.1.midY - point.y) }?.0
+    }
     guard let page = reading.page(at: index) else { return nil }
     let map = toView(index, page, size: size)
     let at = page.characterIndex(at: point.applying(map.inverted()))
@@ -287,6 +321,8 @@ final class PdfBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCon
   let onProblem = EventDispatcher()
 
   var path = ""
+  /// file with the places of the words on scanned pages, or empty
+  var scan = ""
   var turns = false
   /// [page, first character, length, ...] of what is being read
   var sentence: [Int] = []
@@ -360,9 +396,10 @@ final class PdfBookView: ExpoView, UIPageViewControllerDataSource, UIPageViewCon
     file = nil
     let wanted = path
     guard !wanted.isEmpty else { return }
-    let url = wanted.hasPrefix("file:") ? URL(string: wanted) : URL(fileURLWithPath: wanted)
+    let place = { (path: String) in path.hasPrefix("file:") ? URL(string: path) : URL(fileURLWithPath: path) }
+    let (url, words) = (place(wanted), scan.isEmpty ? nil : place(scan))
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let file = url.flatMap { PdfFile(url: $0) }
+      let file = url.flatMap { PdfFile(url: $0, scan: words) }
       DispatchQueue.main.async {
         guard let self, self.opened == wanted else { return }
         self.file = file

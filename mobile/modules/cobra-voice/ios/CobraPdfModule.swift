@@ -9,6 +9,7 @@ public class CobraPdfModule: Module {
       Events("onPlace", "onPage", "onBlank", "onProblem")
 
       Prop("file") { (view: PdfBookView, path: String) in view.path = path }
+      Prop("scan") { (view: PdfBookView, path: String) in view.scan = path }
       Prop("turns") { (view: PdfBookView, turns: Bool) in view.turns = turns }
       Prop("sentence") { (view: PdfBookView, marks: [Int]) in view.sentence = marks }
       Prop("word") { (view: PdfBookView, marks: [Int]) in view.word = marks }

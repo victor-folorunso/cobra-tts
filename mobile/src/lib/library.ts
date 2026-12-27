@@ -19,6 +19,8 @@ export type Doc = {
   original?: boolean;
   /** which version of lib/pdf-text.ts put the text of the PDF together (none: before titles were known) */
   layout?: number;
+  /** some of its pages are pictures that Cobra read itself */
+  scanned?: boolean;
 };
 
 const INDEX_KEY = 'cobra.library.v1';
@@ -53,19 +55,25 @@ export async function readDocText(id: string): Promise<string> {
 
 export async function deleteDocText(id: string) {
   if (web) return AsyncStorage.removeItem(`cobra.doc.${id}`);
-  for (const name of [`${id}.txt`, `${id}.pdf`, `${id}.pages.json`]) {
+  for (const name of [`${id}.txt`, `${id}.pdf`, `${id}.pages.json`, `${id}.scan.json`]) {
     const f = new File(docsDir(), name);
     if (f.exists) f.delete();
   }
 }
 
 /** Keeps the PDF and the text of each of its pages (to find sentences on them). */
-export async function keepOriginalPdf(id: string, uri: string, pages: string[]) {
+export async function keepOriginalPdf(id: string, uri: string, pages: string[], scan?: Record<string, number[]>) {
   await new File(uri).copy(new File(docsDir(), `${id}.pdf`));
+  if (scan) new File(docsDir(), `${id}.scan.json`).write(JSON.stringify(scan));
   new File(docsDir(), `${id}.pages.json`).write(JSON.stringify(pages));
 }
 
 export const originalPdf = (id: string) => new File(docsDir(), `${id}.pdf`).uri;
+/** Where the words are on its scanned pages; empty when it has none. */
+export function pdfScan(id: string) {
+  const f = new File(docsDir(), `${id}.scan.json`);
+  return f.exists ? f.uri : '';
+}
 
 export async function readPdfPages(id: string): Promise<string[]> {
   return JSON.parse(await new File(docsDir(), `${id}.pages.json`).text()) as string[];

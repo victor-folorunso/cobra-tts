@@ -12,6 +12,12 @@ type CobraVoiceNative = {
   reset(): Promise<void>;
   /** the text of each page of a PDF and where its lines are (see lib/pdf-text.ts); fails when it is locked with a password */
   pdfPages(path: string): Promise<{ pages: string[]; lines: number[][] }>;
+  /**
+   * reads a page that is only a picture: its size in points, and for each line its text, its box
+   * (left, right, top, bottom) and its words (first character, length, left, right, top, bottom, ...)
+   */
+  scanPage(path: string, page: number): Promise<{ width: number; height: number; lines: { text: string; box: number[]; words: number[] }[] }>;
+  endScan(): Promise<void>;
   /** checks a downloaded model .zip and unpacks it into a folder */
   unpack(zip: string, folder: string, sha256: string): Promise<void>;
   /** loads a model ahead of time; synthesize also does it when needed */

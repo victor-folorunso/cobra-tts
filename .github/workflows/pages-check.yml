@@ -32,20 +32,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 0
 
       - name: Start a simulator
         run: |
           id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k in sorted(d) if "iOS" in k for x in d[k] if "Pro Max" in x["name"]][-1])')
           xcrun simctl boot "$id"
           xcrun simctl bootstatus "$id"
-
-      - name: Build 11's page view (it crashed on the owner's iPhone)
-        continue-on-error: true
-        run: |
-          mkdir -p old
-          for f in PageBookView PdfBookView ReadingMarks; do git show 130eeb8:mobile/modules/cobra-voice/ios/$f.swift > old/$f.swift; done
-          bash modules/cobra-voice/simulator/run.sh old build11
 
       - name: Today's page view
         run: bash modules/cobra-voice/simulator/run.sh modules/cobra-voice/ios now
