@@ -33,7 +33,10 @@ enum PdfScan {
     }
 
     let place = { (box: CGRect) -> [Double] in
-      [box.minX * size.width, box.maxX * size.width, (1 - box.maxY) * size.height, (1 - box.minY) * size.height].map(Double.init)
+      let (width, height) = (Double(size.width), Double(size.height))
+      let left = Double(box.minX) * width, right = Double(box.maxX) * width
+      let top = (1 - Double(box.maxY)) * height, bottom = (1 - Double(box.minY)) * height
+      return [left, right, top, bottom]
     }
     let lines = results.compactMap { found -> Line? in
       guard let best = found.topCandidates(1).first, best.confidence > 0.2 else { return nil }
