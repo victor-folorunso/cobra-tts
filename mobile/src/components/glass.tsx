@@ -7,6 +7,9 @@ import { C, Radius } from '@/constants/theme';
 
 const liquid = Platform.OS === 'ios' && isLiquidGlassAvailable();
 
+/** Text runs under the floating bars, and on Android nothing blurs it. */
+const floating = Platform.OS === 'android' ? 'rgba(18,23,27,0.96)' : C.glassFillStrong;
+
 type Props = {
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
@@ -39,7 +42,7 @@ export function Glass({ children, style, radius = Radius.l, strong, tint, intera
       <View
         style={[
           StyleSheet.absoluteFill,
-          { backgroundColor: tint ?? (strong ? C.glassFillStrong : C.glassFill) },
+          { backgroundColor: tint ?? (strong ? floating : C.glassFill) },
         ]}
       />
       {children}

@@ -1,3 +1,4 @@
+import { usePathname } from 'expo-router';
 import { Tabs, TabList, TabSlot, TabTrigger, type TabTriggerSlotProps } from 'expo-router/ui';
 import type { ComponentProps } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -20,6 +21,7 @@ const TABS = [
 export default function PillTabs() {
   const insets = useSafeAreaInsets();
   const hidden = useControlsHidden();
+  const here = usePathname();
   return (
     <Tabs>
       <TabSlot style={{ flex: 1 }} />
@@ -29,7 +31,7 @@ export default function PillTabs() {
           <Glass radius={Radius.pill} strong style={styles.pill}>
             {TABS.map((t) => (
               <TabTrigger key={t.name} name={t.name} href={t.href} asChild>
-                <PillButton sf={t.sf} web={t.web}>
+                <PillButton sf={t.sf} web={t.web} current={here === t.href}>
                   {t.label}
                 </PillButton>
               </TabTrigger>
@@ -42,18 +44,19 @@ export default function PillTabs() {
 }
 
 type PillButtonProps = Omit<TabTriggerSlotProps, 'ref'> &
-  Pick<ComponentProps<typeof Pressable>, 'ref'> & { sf: string; web: string };
+  Pick<ComponentProps<typeof Pressable>, 'ref'> & { sf: string; web: string; current: boolean };
 
-function PillButton({ children, isFocused, sf, web, onPress, ...props }: PillButtonProps) {
-  const color = isFocused ? C.accent : C.textDim;
+function PillButton({ children, isFocused: _, current, sf, web, onPress, ...props }: PillButtonProps) {
+  const color = current ? C.accent : C.textDim;
   return (
     <Pressable
       {...props}
+      accessibilityState={{ selected: current }}
       onPress={(e) => {
         tap();
         onPress?.(e);
       }}
-      style={({ pressed }) => [styles.tab, isFocused && styles.tabActive, pressed && { opacity: 0.7 }]}>
+      style={({ pressed }) => [styles.tab, current && styles.tabActive, pressed && { opacity: 0.7 }]}>
       <Icon name={sf} web={web} size={19} color={color} />
       <Txt style={{ color, fontSize: 11, fontWeight: '700' }}>{children}</Txt>
     </Pressable>

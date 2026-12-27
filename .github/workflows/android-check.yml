@@ -84,7 +84,12 @@ jobs:
           path: ${{ runner.temp }}/out
           if-no-files-found: ignore
 
+  # one processor type each, side by side: x86_64 for the emulator, arm64 as on real phones
   app:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, arm64-v8a]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -110,18 +115,20 @@ jobs:
       - name: Build the whole app
         run: |
           cd android
-          ./gradlew assembleRelease --console=plain -PreactNativeArchitectures=arm64-v8a,x86_64 -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+          ./gradlew assembleRelease --console=plain -PreactNativeArchitectures=${{ matrix.arch }} --build-cache -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
           ls -l app/build/outputs/apk/release
       - uses: actions/upload-artifact@v4
         with:
-          name: cobra-apk
+          name: cobra-apk-${{ matrix.arch }}
           path: mobile/android/app/build/outputs/apk/release/*.apk
-      - name: Let the emulator use the processor directly
+      - if: matrix.arch == 'x86_64'
+        name: Let the emulator use the processor directly
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        if: matrix.arch == 'x86_64'
         with:
           api-level: 36
           arch: x86_64
@@ -133,7 +140,7 @@ jobs:
           disable-animations: true
           script: mkdir -p "$RUNNER_TEMP/shots" && python3 mobile/modules/cobra-voice/check/app.py mobile/android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.arch == 'x86_64'
         with:
           name: android-screens
           path: ${{ runner.temp }}/shots

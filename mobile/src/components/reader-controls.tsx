@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeOut, FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -19,6 +19,9 @@ type Props = {
   onShow: () => void;
 };
 
+/** On Android a bar that starts to fade in while Cobra is minimized stays invisible, so there they just appear. */
+const SMOOTH = Platform.OS !== 'android';
+
 /**
  * The one player on the Listen screen. Hidden, it shrinks to a slim strip under the text that
  * still pauses and shows the place, so nothing important is ever out of reach.
@@ -35,7 +38,7 @@ export function ReaderControls({ hidden, where, onHide, onShow }: Props) {
 
   if (hidden) {
     return (
-      <Animated.View key="strip" entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} style={[styles.dock, { bottom: Math.max(insets.bottom - 10, Space.s) }]}>
+      <Animated.View key="strip" entering={SMOOTH ? FadeIn.duration(180) : undefined} exiting={SMOOTH ? FadeOut.duration(120) : undefined} style={[styles.dock, { bottom: Math.max(insets.bottom - 10, Space.s) }]}>
         <Glass radius={Radius.pill} strong style={styles.strip}>
           <Pressable accessibilityRole="button" accessibilityLabel={playing ? 'Pause' : 'Play'} onPress={play} hitSlop={6} style={styles.stripButton}>
             <Icon name={playing ? 'pause.fill' : 'play.fill'} web={playing ? 'pause' : 'play_arrow'} size={17} color={C.accent} />
@@ -58,8 +61,8 @@ export function ReaderControls({ hidden, where, onHide, onShow }: Props) {
   return (
     <Animated.View
       key="controls"
-      entering={FadeInDown.duration(200)}
-      exiting={FadeOutDown.duration(140)}
+      entering={SMOOTH ? FadeInDown.duration(200) : undefined}
+      exiting={SMOOTH ? FadeOutDown.duration(140) : undefined}
       pointerEvents="box-none"
       style={[styles.dock, { bottom: insets.bottom + TabBarHeight }]}>
       {waiting ? (
