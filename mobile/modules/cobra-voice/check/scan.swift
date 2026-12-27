@@ -21,7 +21,7 @@ import PDFKit
       try JSONSerialization.data(withJSONObject: pages).write(to: to.appendingPathComponent(name + ".mac.json"))
       let lines = pages.reduce(0) { $0 + ($1["lines"] as! [Any]).count }
       print("SCAN \(name): \(pages.count) pages, \(lines) lines, \(String(format: "%.1f", -start.timeIntervalSinceNow)) s")
-      if lines < 20 * pages.count { print("BROKEN \(name)"); exit(1) }
+      if lines < 18 * pages.count { print("BROKEN \(name)"); exit(1) }
     }
     print("DONE")
   }

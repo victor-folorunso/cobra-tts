@@ -21,6 +21,7 @@ export function readScan({ width, height, lines }: ScannedPage): ReadPage {
     width,
   );
   const sizes = typeSizes(ordered);
+  const edges = evenEdges(ordered);
   let text = '';
   const out: PageLines = [];
   const words: number[] = [];
@@ -28,8 +29,10 @@ export function readScan({ width, height, lines }: ScannedPage): ReadPage {
     if (text) text += '\n';
     const start = text.length;
     text += l.text;
-    const [left, right, top, bottom] = l.box;
-    out.push(start, l.text.length, left, right, top, bottom, sizes[i], 0);
+    // where the line was printed: the box is right about its middle, not about its height
+    const mid = (l.box[2] + l.box[3]) / 2;
+    const half = sizes[i] * 0.6;
+    out.push(start, l.text.length, ...edges[i], mid - half, mid + half, sizes[i], 0);
     for (let w = 0; w + WORD <= l.words.length; w += WORD) {
       const [at, length, x0, x1, y0, y1] = l.words.slice(w, w + WORD);
       words.push(start + at, length, part(x0, width), part(x1, width), part(y0, height), part(y1, height));
@@ -53,9 +56,15 @@ function typeSizes(lines: ScanLine[]): number[] {
   return lines.map((_, i) => {
     const [h, w] = [tall[i] / height, wide[i] / width];
     const other = (h > 1.2 && w > 1.15) || (h < 0.85 && w < 0.9);
-    // a line is about 1.2 times as tall as its type size
-    return (other ? Math.sqrt(h * w) : 1) * (height / 1.2);
+    // a letter is a little under half as wide as its type size; box heights differ between pages
+    return (other ? Math.sqrt(h * w) : 1) * (width / 0.46);
   });
+}
+
+/** The left and right edge of each line, evened out: lines printed at one margin are found a few points apart. */
+function evenEdges(lines: ScanLine[]): number[][] {
+  const near = middle(lines.map((l) => l.box[3] - l.box[2])) * 0.35;
+  return lines.map((l) => [0, 1].map((side) => middle(lines.map((o) => o.box[side]).filter((x) => Math.abs(x - l.box[side]) <= near))));
 }
 
 /** Top to bottom, but one column after the other where a page has columns. */
