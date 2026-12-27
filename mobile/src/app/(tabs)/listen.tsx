@@ -6,6 +6,7 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Backdrop } from '@/components/backdrop';
+import { neuralAvailable } from '../../../modules/cobra-voice';
 import { BookPages, pagesAvailable, type PageInfo } from '@/components/book-pages';
 import { Glass } from '@/components/glass';
 import { PdfPages } from '@/components/pdf-pages';
@@ -108,7 +109,7 @@ export default function Listen() {
           }}
         />
       ) : null}
-      {pagesAvailable ? (
+      {neuralAvailable() ? (
         <ViewButton label="Audiobook" icon="square.and.arrow.down" web="download" onPress={() => router.push({ pathname: '/audiobook', params: { id: current.id } })} />
       ) : null}
     </View>

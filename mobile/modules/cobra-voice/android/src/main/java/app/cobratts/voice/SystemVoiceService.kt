@@ -134,7 +134,7 @@ internal class Reshaper(speed: Float, pitch: Float) {
     sonic.setSpeed(speed)
     sonic.setPitch(pitch)
     sonic.configure(AudioProcessor.AudioFormat(VoiceHost.SAMPLE_RATE, 1, C.ENCODING_PCM_16BIT))
-    sonic.flush()
+    sonic.flush(AudioProcessor.StreamMetadata.DEFAULT) // starts it
     val input = ByteBuffer.allocateDirect(pcm.size).order(ByteOrder.nativeOrder()).put(pcm)
     input.flip()
     sonic.queueInput(input)
