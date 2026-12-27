@@ -105,8 +105,8 @@ export default function Setup() {
 
           {!supported ? (
             <Glass style={styles.card}>
-              <Txt style={{ fontWeight: '700' }}>{"Cobra's voices run in the iPhone app."}</Txt>
-              <Txt kind="dim">Open Cobra on an iPhone to download the voice and start listening.</Txt>
+              <Txt style={{ fontWeight: '700' }}>{"Cobra's voices run in the phone app."}</Txt>
+              <Txt kind="dim">Open Cobra on your phone to download the voice and start listening.</Txt>
             </Glass>
           ) : phase === 'choose' ? (
             <>
@@ -166,7 +166,7 @@ export default function Setup() {
           ) : phase === 'preparing' ? (
             <Glass style={styles.card}>
               <Txt style={{ fontWeight: '800', fontSize: 17 }}>{"Cobra's voice is warming up…"}</Txt>
-              <Txt kind="dim">The first time takes up to a minute while your iPhone prepares the voice. After that it is quick.</Txt>
+              <Txt kind="dim">The first time takes up to a minute while your phone prepares the voice. After that it is quick.</Txt>
             </Glass>
           ) : (
             <>

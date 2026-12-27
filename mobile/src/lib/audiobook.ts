@@ -100,7 +100,7 @@ export async function continueAudiobook(docId: string) {
   set({ ...book, state: 'making', error: undefined });
   CobraVoice.beginExport(book.title, book.done, book.total);
   const stopped = CobraVoice.addListener('onExportStopped', () => {
-    if (mine === run) pauseAudiobook('Your iPhone stopped it in the background. Tap Continue to carry on from here.');
+    if (mine === run) pauseAudiobook('Your phone stopped it in the background. Tap Continue to carry on from here.');
   });
   try {
     const seconds = await make(books[docId], mine);
@@ -154,7 +154,7 @@ async function make(book: Audiobook, mine: number): Promise<number | null> {
   const count = (from: number) => letters.slice(from).reduce((a, b) => a + b, 0);
   // the parts and the finished file exist side by side for a moment
   const free = await FS.getFreeDiskStorageAsync();
-  if (free < count(0) * BYTES_PER_CHAR * 2 + 300e6) throw new Error('There is not enough free space on this iPhone.');
+  if (free < count(0) * BYTES_PER_CHAR * 2 + 300e6) throw new Error('There is not enough free space on this phone.');
   await FS.makeDirectoryAsync(folder(book.docId), { intermediates: true }).catch(() => {});
   CobraVoice!.excludeFromBackup(ROOT);
   if (mine !== run) return null;

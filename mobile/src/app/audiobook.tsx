@@ -23,8 +23,8 @@ import { modelById, voiceOf } from '@/lib/models';
 import { estimateMinutes } from '@/lib/text';
 import { usePlayer } from '@/state/player';
 
-/** From iOS 26 on, Cobra can finish an audiobook while other apps are open. */
-const RUNS_IN_BACKGROUND = Platform.OS === 'ios' && parseInt(String(Platform.Version), 10) >= 26;
+/** On Android, and from iOS 26 on, Cobra can finish an audiobook while other apps are open. */
+const RUNS_IN_BACKGROUND = Platform.OS === 'android' || (Platform.OS === 'ios' && parseInt(String(Platform.Version), 10) >= 26);
 
 export default function AudiobookScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();

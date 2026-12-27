@@ -1,6 +1,6 @@
 import { requireNativeModule, requireNativeView } from 'expo';
 import { useEffect, useSyncExternalStore, type ComponentType } from 'react';
-import { PixelRatio, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { PixelRatio, Platform, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react-native';
 
 import { neuralAvailable } from '../../modules/cobra-voice';
 import { highlightColor, type HighlightStyle } from '@/lib/highlight';
@@ -31,7 +31,7 @@ type NativeProps = {
 };
 
 /** Pages that turn like paper use iOS's own page curl, so they exist on iPhone only. */
-export const pagesAvailable = neuralAvailable();
+export const pagesAvailable = Platform.OS === 'ios' && neuralAvailable();
 const NativePages = pagesAvailable ? (requireNativeView('CobraPages') as ComponentType<NativeProps>) : null;
 
 export function BookPages({

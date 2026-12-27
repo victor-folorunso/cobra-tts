@@ -1,0 +1,150 @@
+package app.cobratts.voice
+
+import android.os.Bundle
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import android.speech.tts.TextToSpeech as PhoneSpeech
+import android.speech.tts.UtteranceProgressListener
+
+/**
+ * Speaks with both voices, reads PDFs, makes an audiobook and speaks as another app would, on
+ * an emulator. .github/workflows/android-check.yml puts the models in /data/local/tmp/cobra.
+ */
+@RunWith(AndroidJUnit4::class)
+class VoiceTest {
+  private val context = InstrumentationRegistry.getInstrumentation().targetContext
+  private val given = File("/data/local/tmp/cobra")
+  private val out = File(context.getExternalFilesDir(null), "out").apply { mkdirs() }
+
+  private fun say(line: String) {
+    Log.i("CobraTest", line)
+    InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply { putString("stream", "\nCOBRA $line") })
+  }
+
+  private fun model(kind: String) = File(given, kind)
+
+  private fun speak(kind: String, voice: String, name: String, text: String): File {
+    val from = System.nanoTime()
+    val speech = VoiceHost.speak(context, model(kind), voice, text)
+    val took = (System.nanoTime() - from) / 1e9
+    val seconds = speech.samples.size / 24_000.0
+    val file = File(out, "$kind-$voice-$name.wav")
+    VoiceAudio.writeWav(speech.samples, 0.5, file)
+    say("%s %s %s: %.1f s of sound in %.1f s, %d words timed".format(kind, voice, name, seconds, took, speech.words.size))
+    assertTrue("$kind $voice $name is only $seconds s", seconds > text.length / 40.0)
+    return file
+  }
+
+  private val lines = mapOf(
+    "comma" to "She opened the door, looked around, and sat down.",
+    "quote" to "“Come here,” she said, “and close the door.”",
+    "dash" to "The house — old and cold — stood on the hill.",
+    "long" to "Mr. Hale had warned her about this, of course; but warnings are easily forgotten when the kettle is on, the rain is falling, and nobody is there to remind you.",
+    "number" to "It cost $1,250 in 1998, and 3.5 percent more a year later.",
+  )
+
+  @Test
+  fun kokoro() {
+    val voices = VoiceHost.load(context, model("kokoro"))
+    say("kokoro voices: $voices")
+    for ((name, text) in lines) speak("kokoro", "af_heart", name, text)
+    speak("kokoro", "bm_george", "british", lines.getValue("long"))
+    speak("kokoro", "ef_dora", "spanish", "Buenos días. Hoy hace mucho sol y vamos a leer un libro en el jardín, sin prisa y sin ruido.")
+    speak("kokoro", "ff_siwis", "french", "Bonjour à tous. Aujourd'hui, il fait beau et nous allons lire un livre dans le jardin, sans bruit.")
+    speak("kokoro", "if_sara", "italian", "Buongiorno a tutti. Oggi c'è il sole e leggeremo un libro in giardino, senza fretta e senza rumore.")
+    speak("kokoro", "pf_dora", "portuguese", "Bom dia a todos. Hoje faz sol e vamos ler um livro no jardim, sem pressa e sem barulho.")
+  }
+
+  @Test
+  fun phonon() {
+    say("phonon voices: ${VoiceHost.load(context, model("phonon"))}")
+    for ((name, text) in lines) speak("phonon", "freya", name, text)
+    speak("phonon", "lukas", "long", lines.getValue("long"))
+  }
+
+  @Test
+  fun audiobook() {
+    val wavs = listOf("comma", "long").map { speak("phonon", "claire", "book-$it", lines.getValue(it)) }
+    val made = wavs.sumOf { VoiceAudio.pauses(it).first }
+    val parts = (0..1).map { File(out, "part-$it.m4a") }
+    parts.forEach { AudiobookFile.encode(wavs, listOf(0.0, 1.0), it) }
+    val seconds = AudiobookFile.join(parts, File(out, "book.m4a"))
+    say("audiobook: %.2f s from %.2f s of sound".format(seconds, (made + 1) * 2))
+    assertEquals((made + 1) * 2, seconds, 0.5)
+  }
+
+  @Test
+  fun pauses() {
+    val wav = File(out, "tone.wav")
+    val sound = FloatArray(24_000) { if (it in 9_600 until 14_400) 0f else 0.5f }
+    VoiceAudio.writeWav(sound, 0.5, wav)
+    assertEquals(1.5 to listOf(listOf(0.4, 0.6), listOf(1.0, 1.5)), VoiceAudio.pauses(wav))
+  }
+
+  @Test
+  fun pdfs() {
+    PDFBoxResourceLoader.init(context)
+    for (file in File(given, "pdfs").listFiles()!!.filter { it.extension == "pdf" }) {
+      val (pages, lines) = PDDocument.load(file).use { PdfText(it).read() }
+      say("pdf ${file.name}: ${pages.size} pages, ${lines.sumOf { it.size / 8 }} lines")
+      assertTrue(lines.sumOf { it.size } > 200)
+      File(out, "${file.nameWithoutExtension}.json").writeText(
+        JSONObject().put("pages", JSONArray(pages)).put("lines", JSONArray(lines.map { JSONArray(it) })).toString(),
+      )
+    }
+  }
+
+  /** Android starts Cobra's engine and speaks into a file, the way any other app does. */
+  @Test
+  fun otherApps() {
+    // the model must look like one the app has downloaded
+    val folder = File(context.filesDir, "models/phonon").apply { mkdirs() }
+    model("phonon").listFiles()!!.forEach { it.copyTo(File(folder, it.name), overwrite = true) }
+    File(folder, ".complete").writeText("1")
+    SystemVoice.save(context, folder, "freya", listOf("freya", "lukas"))
+    val ready = CountDownLatch(1)
+    var status = PhoneSpeech.ERROR
+    val phone = PhoneSpeech(context, { status = it; ready.countDown() }, context.packageName)
+    assertTrue(ready.await(20, TimeUnit.SECONDS))
+    assertEquals(PhoneSpeech.SUCCESS, status)
+    say("phone voices: ${phone.voices.map { it.name }}; en-US ${phone.isLanguageAvailable(Locale.US)}, de ${phone.isLanguageAvailable(Locale.GERMANY)}")
+    assertEquals(PhoneSpeech.LANG_NOT_SUPPORTED, phone.isLanguageAvailable(Locale.GERMANY))
+    phone.language = Locale.US
+    val length = mutableListOf<Double>()
+    for (rate in listOf(1f, 2f)) {
+      val done = CountDownLatch(1)
+      var failed = false
+      phone.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+        override fun onStart(id: String?) {}
+        override fun onDone(id: String?) = done.countDown()
+        @Deprecated("needed by the class")
+        override fun onError(id: String?) {
+          failed = true
+          done.countDown()
+        }
+      })
+      phone.setSpeechRate(rate)
+      val file = File(out, "other-app-$rate.wav")
+      assertEquals(PhoneSpeech.SUCCESS, phone.synthesizeToFile("Hello there. ${lines["long"]}", Bundle(), file, "x$rate"))
+      assertTrue("nothing after 2 minutes", done.await(120, TimeUnit.SECONDS))
+      assertTrue("the engine reported an error", !failed)
+      length += VoiceAudio.pauses(file).first
+    }
+    phone.shutdown()
+    say("another app got $length s of sound at 1x and 2x")
+    assertTrue(length[0] > 5 && length[1] < length[0] * 0.62)
+  }
+}

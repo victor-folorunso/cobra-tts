@@ -46,7 +46,7 @@ export async function pickAndImport(onScan: OnScan): Promise<Imported | null> {
 async function readFile(uri: string, ext: string, onScan: OnScan): Promise<Omit<Imported, 'title'> | null> {
   if (ext === 'epub') return { kind: 'epub', text: await epubToText(await readBytes(uri)) };
   if (ext === 'pdf') {
-    if (!CobraVoice) throw new Error('Cobra opens PDFs in the iPhone app.');
+    if (!CobraVoice) throw new Error('Cobra opens PDFs in its phone app.');
     const pdf = await readPdf(uri, onScan);
     return pdf && { kind: 'pdf', text: pdf.text, original: { uri, pages: pdf.pages, scan: pdf.scan } };
   }

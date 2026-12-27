@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Voices can be downloaded again and audiobooks made again: only what the person added is backed up. -->
+<full-backup-content>
+  <exclude domain="file" path="models/" />
+  <exclude domain="file" path="audiobooks/" />
+</full-backup-content>

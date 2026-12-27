@@ -1,4 +1,5 @@
 import * as FS from 'expo-file-system/legacy';
+import { Platform } from 'react-native';
 
 import { DICTIONARY_BASE, DICTIONARY_FILES, KOKORO_BASE, KOKORO_FILES } from '@/lib/kokoro-files';
 
@@ -48,6 +49,10 @@ const KOKORO_VOICES = (
 const named = (group: VoiceGroup, gender: Voice['gender'], names: string) =>
   names.split(', ').map((name): Voice => ({ id: name, name, group, gender }));
 
+function americanVoice(id: string, gender: Voice['gender']): Voice {
+  return { id, name: id[0].toUpperCase() + id.slice(1), group: 'United States', gender };
+}
+
 const PHONON_VOICES = [
   ...named('United States', 'Male', 'Easton, Russell, Micah, Trevor, Preston, Miles, Sterling'),
   ...named('United States', 'Female', 'Harper, Zoey, Juniper, Everly, Hadley, Delia, Marlowe, Brooklyn'),
@@ -61,7 +66,7 @@ const PHONON_VOICES = [
   ),
 ];
 
-export const MODELS: VoiceModel[] = [
+const IPHONE_MODELS: VoiceModel[] = [
   {
     id: 'kokoro',
     name: 'Cobra Clear',
@@ -91,6 +96,42 @@ export const MODELS: VoiceModel[] = [
   },
 ];
 
+/**
+ * The same two models in the form Google's speech library for Android reads. Its Kokoro has the
+ * same voices; its Phonon has five of its own.
+ */
+const HUB = 'https://huggingface.co/litert-community/';
+const ANDROID_MODELS: VoiceModel[] = [
+  {
+    ...IPHONE_MODELS[0],
+    files: [
+      {
+        url: `${HUB}Kokoro-82M/resolve/8129e71b215716f408fc459ffc4b39cb98c9b8e0/kokoro_int8_fp16.litertlm`,
+        path: 'kokoro_int8_fp16.litertlm',
+        bytes: 294_783_298,
+      },
+    ],
+  },
+  {
+    ...IPHONE_MODELS[1],
+    tagline: 'Small and quick, for older phones and for other apps.',
+    voices: [
+      ...['freya', 'claire', 'sofia'].map((id) => americanVoice(id, 'Female')),
+      ...['lukas', 'lucas'].map((id) => americanVoice(id, 'Male')),
+    ],
+    defaultVoice: 'freya',
+    files: [
+      {
+        url: `${HUB}phonon-31m-en/resolve/ee374c33f0f6f8ed1d9f761e21cdb97df6accfe8/phonon_int8.litertlm`,
+        path: 'phonon_int8.litertlm',
+        bytes: 87_205_888,
+      },
+    ],
+    zip: undefined,
+  },
+];
+
+export const MODELS = Platform.OS === 'android' ? ANDROID_MODELS : IPHONE_MODELS;
 export const DEFAULT_MODEL = MODELS[0];
 export const modelById = (id: string) => MODELS.find((m) => m.id === id) ?? DEFAULT_MODEL;
 /** The voice with this id, or the model's standard one. */

@@ -1,0 +1,36 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.cobratts'
+version = '0.2.0'
+
+android {
+  namespace "app.cobratts.voice"
+  defaultConfig {
+    // the speech library needs Android 9
+    minSdkVersion 28
+    versionCode 1
+    versionName "0.2.0"
+    testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+  }
+}
+
+repositories {
+  google()
+  mavenCentral()
+}
+
+dependencies {
+  // Runs both voice models, with its own pronunciation (Apache-2.0, no eSpeak)
+  implementation 'com.google.mediapipe:tasks-audio:1.5.0'
+  // Where the text of a PDF is printed (Apache-2.0)
+  implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
+  // Speed and pitch for other apps (the version expo-audio uses)
+  implementation 'androidx.media3:media3-common:1.9.1'
+  implementation 'androidx.core:core-ktx:1.15.0'
+
+  androidTestImplementation 'androidx.test:runner:1.6.2'
+  androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}

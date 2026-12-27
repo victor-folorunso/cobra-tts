@@ -42,17 +42,20 @@ const part = (at: number, whole: number) => Math.round((at / whole) * 1e4) / 1e4
 const middle = (n: number[]) => [...n].sort((a, b) => a - b)[Math.floor(n.length / 2)] ?? 0;
 
 /**
- * The type size of each line. A box is only as tall as its letters ("on" is lower than "high"),
- * so sizes near the usual one count as the usual one.
+ * The type size of each line. The phone's boxes are often a third too tall or too low, so a line
+ * only counts as larger or smaller than the usual one when its letters are also wider or narrower.
  */
 function typeSizes(lines: ScanLine[]): number[] {
-  const raw = lines.map(({ text, box }) => {
-    const above = /[\p{Lu}\p{N}bdfhklt"“”'‘’!?(]/u.test(text) ? 0.74 : 0.52;
-    const below = /[gjpqyQ,;()]/.test(text) ? 0.22 : 0;
-    return (box[3] - box[2]) / (above + below);
+  const tall = lines.map(({ box }) => box[3] - box[2]);
+  const wide = lines.map(({ text, box }) => (box[1] - box[0]) / text.length);
+  const usual = (n: number[]) => middle(lines.flatMap((l, i) => Array.from({ length: Math.ceil(l.text.length / 10) }, () => n[i])));
+  const [height, width] = [usual(tall), usual(wide)];
+  return lines.map((_, i) => {
+    const [h, w] = [tall[i] / height, wide[i] / width];
+    const other = (h > 1.2 && w > 1.15) || (h < 0.85 && w < 0.9);
+    // a line is about 1.2 times as tall as its type size
+    return (other ? Math.sqrt(h * w) : 1) * (height / 1.2);
   });
-  const usual = middle(lines.flatMap((l, i) => Array.from({ length: Math.ceil(l.text.length / 10) }, () => raw[i])));
-  return raw.map((s) => (s > usual * 0.72 && s < usual * 1.3 ? usual : s));
 }
 
 /** Top to bottom, but one column after the other where a page has columns. */

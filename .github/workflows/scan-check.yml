@@ -18,7 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [xcode-27, macos-26, macos-15]
+        # text recognition does not run on GitHub's macOS 27 machines
+        runner: [macos-26, macos-15]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:

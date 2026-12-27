@@ -1,0 +1,58 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" android:maxSdkVersion="34" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+
+  <application>
+    <!-- Cobra as a voice for every app: Android Settings > Text-to-speech output -->
+    <service
+      android:name=".SystemVoiceService"
+      android:exported="true"
+      android:label="Cobra">
+      <intent-filter>
+        <action android:name="android.intent.action.TTS_SERVICE" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+      <meta-data android:name="android.speech.tts" android:resource="@xml/cobra_tts_engine" />
+    </service>
+    <activity
+      android:name=".CheckVoiceActivity"
+      android:exported="true"
+      android:theme="@android:style/Theme.NoDisplay">
+      <intent-filter>
+        <action android:name="android.speech.tts.engine.CHECK_TTS_DATA" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+    </activity>
+    <activity
+      android:name=".SampleTextActivity"
+      android:exported="true"
+      android:theme="@android:style/Theme.NoDisplay">
+      <intent-filter>
+        <action android:name="android.speech.tts.engine.GET_SAMPLE_TEXT" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+    </activity>
+    <activity
+      android:name=".OpenCobraActivity"
+      android:exported="true"
+      android:theme="@android:style/Theme.NoDisplay">
+      <intent-filter>
+        <action android:name="android.speech.tts.engine.INSTALL_TTS_DATA" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+    </activity>
+
+    <!-- keeps Cobra working on an audiobook while other apps are open -->
+    <service
+      android:name=".ExportService"
+      android:exported="false"
+      android:foregroundServiceType="dataSync|mediaProcessing" />
+  </application>
+
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.TTS_SERVICE" />
+    </intent>
+  </queries>
+</manifest>

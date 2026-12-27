@@ -115,7 +115,7 @@ function createNeuralEngine() {
   }
 
   async function make(j: Job) {
-    if (!CobraVoice) throw new Error('The Cobra voices need the iPhone app.');
+    if (!CobraVoice) throw new Error('The Cobra voices need the Cobra app on a phone.');
     const out = `${CACHE_DIR}${hash(j.key)}.wav`;
     const info = await FS.getInfoAsync(out);
     if (info.exists) return out;
@@ -389,6 +389,7 @@ function createNeuralEngine() {
     async warm() {
       if (!CobraVoice) return;
       CobraVoice.trimAudio(CACHE_DIR, CACHE_MB).catch(() => {});
+      CobraVoice.setSystemVoice?.(modelDir(model), voice, model.voices.map((v) => v.id));
       if (!isLoaded()) await CobraVoice.load(model.id, modelDir(model));
     },
     setNowPlaying(title: string) {

@@ -1,8 +1,11 @@
 {
-  "platforms": ["apple"],
+  "platforms": ["apple", "android"],
   "apple": {
     "modules": ["CobraVoiceModule", "CobraPagesModule", "CobraPdfModule", "CobraWidgetModule"],
     "appDelegateSubscribers": ["WidgetAppDelegate"],
     "reactDelegateHandlers": ["WidgetRootHandler"]
+  },
+  "android": {
+    "modules": ["app.cobratts.voice.CobraVoiceModule"]
   }
 }

@@ -23,6 +23,8 @@ type CobraVoiceNative = {
   /** loads a model ahead of time; synthesize also does it when needed */
   load(kind: EngineKind, path: string): Promise<{ voices: string[] }>;
   unload(): Promise<void>;
+  /** Android: the voice other apps get when Cobra is the phone's text-to-speech engine */
+  setSystemVoice?(path: string, voice: string, voices: string[]): void;
   /** keeps the folder of finished sentences under a size, oldest deleted first */
   trimAudio(folder: string, limitMB: number): Promise<void>;
   /** `after`: seconds of silence at the end of the file */
@@ -40,7 +42,7 @@ type CobraVoiceNative = {
   pauses(path: string): Promise<{ seconds: number; pauses: [from: number, to: number][] }>;
 };
 
-/** null on web, Android (for now) and the iOS simulator. */
+/** null on web. The iOS simulator has it, without voices. */
 export const CobraVoice = requireOptionalNativeModule<CobraVoiceNative>('CobraVoice');
 
 export function neuralAvailable() {

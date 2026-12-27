@@ -112,8 +112,8 @@ export default function Voices() {
     return (
       <Screen title="Voices" subtitle="Pick who reads to you.">
         <Glass style={styles.card}>
-          <Txt style={{ fontWeight: '700' }}>{"Cobra's voices run in the iPhone app."}</Txt>
-          <Txt kind="dim">Open Cobra on an iPhone to download a voice and listen.</Txt>
+          <Txt style={{ fontWeight: '700' }}>{"Cobra's voices run in the phone app."}</Txt>
+          <Txt kind="dim">Open Cobra on your phone to download a voice and listen.</Txt>
         </Glass>
       </Screen>
     );
