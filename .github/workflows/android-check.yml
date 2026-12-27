@@ -10,6 +10,7 @@ on:
       - "mobile/modules/cobra-voice/android/**"
       - "mobile/modules/cobra-voice/check/android.sh"
       - "mobile/modules/cobra-voice/check/app.py"
+      - "mobile/modules/cobra-voice/check/no_tracking.py"
       - "mobile/modules/cobra-voice/expo-module.config.json"
       - "mobile/plugins/**"
       - "mobile/app.json"
@@ -117,6 +118,7 @@ jobs:
           cd android
           ./gradlew assembleRelease --console=plain -PreactNativeArchitectures=${{ matrix.arch }} --build-cache -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
           ls -l app/build/outputs/apk/release
+          python3 -I ../modules/cobra-voice/check/no_tracking.py app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: cobra-apk-${{ matrix.arch }}

@@ -8,11 +8,16 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
+import java.net.URL
+import java.net.URLStreamHandler
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -25,6 +30,30 @@ import android.speech.tts.UtteranceProgressListener
  */
 @RunWith(AndroidJUnit4::class)
 class VoiceTest {
+  companion object {
+    /** Every web address that anything in this process tried to open */
+    private val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    @JvmStatic
+    @BeforeClass
+    fun watchTheWeb() = URL.setURLStreamHandlerFactory { protocol ->
+      if (!protocol.startsWith("http")) null
+      else object : URLStreamHandler() {
+        override fun openConnection(url: URL) = throw IOException("no web in this test").also { opened += url.toString() }
+      }
+    }
+
+    @JvmStatic
+    @AfterClass
+    fun nothingWasReported() {
+      VoiceHost.drop()
+      Thread.sleep(8_000)
+      Log.i("CobraTest", "opened: $opened")
+      InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply { putString("stream", "\nCOBRA web addresses opened: $opened") })
+      assertTrue("something reached for the web: $opened", opened.all { it.startsWith("https://127.0.0.1:9/") })
+    }
+  }
+
   private val context = InstrumentationRegistry.getInstrumentation().targetContext
   private val given = File("/data/local/tmp/cobra")
   private val out = File(context.getExternalFilesDir(null), "out").apply { mkdirs() }

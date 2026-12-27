@@ -1,0 +1,25 @@
+// Google's speech library (MediaPipe) reports how it is used to Google. Cobra promises no
+// tracking, so its built-in sender gets an address on the phone itself, where nobody listens.
+// Its other sender, an Android service, is taken out in AndroidManifest.xml.
+def GOOGLE = 'https://play.googleapis.com/log'
+def NOBODY = 'https://127.0.0.1:9/no-tracking'
+assert GOOGLE.length() == NOBODY.length()
+
+tasks.configureEach { task ->
+    if (!(task.name ==~ /merge.*NativeLibs/)) return
+    task.doLast {
+        def changed = 0
+        task.outputs.files.each { root ->
+            if (!root.isDirectory()) return
+            root.eachFileRecurse(groovy.io.FileType.FILES) { file ->
+                if (!file.name.contains('mediapipe')) return
+                // one byte is one character in this encoding, so the file keeps its size
+                def text = new String(file.bytes, 'ISO-8859-1')
+                if (!text.contains(GOOGLE)) return
+                file.bytes = text.replace(GOOGLE, NOBODY).getBytes('ISO-8859-1')
+                changed++
+            }
+        }
+        println "no-tracking: ${task.path} changed ${changed} files"
+    }
+}

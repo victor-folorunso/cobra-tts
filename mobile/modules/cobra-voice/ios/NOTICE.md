@@ -16,7 +16,7 @@ The voice models are downloaded by the app:
 
 | Library | Used for | Licence |
 |---|---|---|
-| [MediaPipe Tasks Audio](https://github.com/google-ai-edge/mediapipe) 1.5.0 by Google | runs both voices | Apache-2.0 |
+| [MediaPipe Tasks Audio](https://github.com/google-ai-edge/mediapipe) 1.5.0 by Google | runs both voices; changed so that it cannot report its use to Google (`android/no-tracking.gradle`) | Apache-2.0 |
 | [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android) 2.0.27.0 | reads the text of PDFs | Apache-2.0 |
 | [AndroidX Media3](https://github.com/androidx/media) 1.9.1 | changes the speed of speech for other apps | Apache-2.0 |
 
