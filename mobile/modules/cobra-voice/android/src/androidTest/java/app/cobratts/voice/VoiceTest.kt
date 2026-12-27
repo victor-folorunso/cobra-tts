@@ -94,6 +94,15 @@ class VoiceTest {
   }
 
   @Test
+  fun thousands() {
+    val text = "It cost ${'$'}1,250 in 1998, not £2,000 or 48,300, and ${'$'}1,500.50 is ${'$'}3,000 million."
+    val spoken = Spoken(text)
+    assertEquals("It cost 1 thousand 250 dollars in 1998, not 2 thousand pounds or 48,300, and ${'$'}1,500.50 is ${'$'}3,000 million.", spoken.text)
+    fun word(said: String) = spoken.text.indexOf(said).let { spoken.original(it, it + said.length) }.let { (from, to) -> text.substring(from, to) }
+    assertEquals(listOf("cost", "${'$'}1,250", "${'$'}1,250", "1998", "£2,000", "48,300", "million"), listOf("cost", "thousand", "dollars", "1998", "pounds", "48,300", "million").map(::word))
+  }
+
+  @Test
   fun sentences() {
     val text = "Mr. Hale came at 5 p.m. with J. Moss. Dr. No was out. Was he? Yes."
     val found = SystemVoiceService.sentences(text, Locale.US).map { (from, to) -> text.substring(from, to).trim() }

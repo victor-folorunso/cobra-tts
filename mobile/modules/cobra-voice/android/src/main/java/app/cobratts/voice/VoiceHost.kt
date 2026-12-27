@@ -53,9 +53,13 @@ internal object VoiceHost {
   fun speak(context: Context, folder: File, voice: String, text: String): Speech = lock.withLock {
     val engine = ready(context, folder)
     val locale = locales[voice] ?: throw VoiceError("there is no voice called $voice")
-    val made = engine.synthesize(text, SynthesisOptions(voice, locale))
+    val spoken = if (locale.startsWith("en")) Spoken(text) else null
+    val made = engine.synthesize(spoken?.text ?: text, SynthesisOptions(voice, locale))
     if (made.sampleRateHz != SAMPLE_RATE) throw VoiceError("the voice came at ${made.sampleRateHz} Hz")
-    Speech(made.samples, made.wordTimestamps.map { SpokenWord(it.startChar, it.endChar, it.startSec) })
+    Speech(made.samples, made.wordTimestamps.map {
+      val (start, end) = spoken?.original(it.startChar, it.endChar) ?: (it.startChar to it.endChar)
+      SpokenWord(start, end, it.startSec)
+    })
   }
 
   fun drop() = lock.withLock {
