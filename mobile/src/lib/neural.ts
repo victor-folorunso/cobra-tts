@@ -12,7 +12,7 @@ const CACHE_DIR = `${FS.cacheDirectory}cobra-audio/`;
 /** Finished sentences kept in memory (their WAVs stay on disk either way). */
 const MAX_DONE = 40;
 /** Bump when the voice's settings change, so older WAVs are not replayed. */
-const VOICE_VERSION = 'v8';
+const VOICE_VERSION = 'v9';
 /** Finished sentences on disk: the oldest go once there is more than this. */
 const CACHE_MB = 500;
 const TRIM_EVERY = 100;
@@ -123,7 +123,7 @@ function createNeuralEngine() {
     const dir = modelDir(j.model);
     if (!CobraVoice.isLoaded(dir)) await CobraVoice.load(j.model.id, dir);
     if (status === 'loading') setStatus('preparing');
-    await CobraVoice.synthesize(j.model.id, dir, j.voice, voiced(j.text, j.after > 0), j.after, out);
+    await CobraVoice.synthesize(j.model.id, dir, j.voice, voiced(j.text, j.after > 0, j.voice), j.after, out);
     if (++made % TRIM_EVERY === 0) CobraVoice.trimAudio(CACHE_DIR, CACHE_MB).catch(() => {});
     return out;
   }

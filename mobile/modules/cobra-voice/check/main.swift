@@ -26,6 +26,11 @@ func speakAll(_ name: String, _ make: () throws -> VoiceEngine, voice: String) {
         try VoiceAudio.writeWAV(samples, to: wav)
         let heard = try VoiceAudio.pauses(inWAV: wav)
         let pauses = heard.pauses.map { String(format: "%.2f-%.2f", $0[0], $0[1]) }.joined(separator: " ")
+        if let clear = engine as? KokoroEngine {
+          var line = String.UnicodeScalarView()
+          line.append(contentsOf: try clear.sounds(text, british: false))
+          print("SOUNDS \(c.id) \(kind) \(String(line))")
+        }
         print("\(name) \(c.id) \(kind) \(String(format: "%.2f", heard.seconds))s pauses [\(pauses)] | \(text)")
       }
     }

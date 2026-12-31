@@ -58,9 +58,7 @@ final class KokoroEngine: VoiceEngine {
 
   func speak(_ text: String, voice: String) throws -> [Float] {
     let british = voice.hasPrefix("b")
-    let phonemes = try phonemizer(british: british)
-      .phonemize(text: Self.spelledOut(text)).0
-      .unicodeScalars.filter { vocabulary[$0] != nil }
+    let phonemes = try sounds(text, british: british)
     let style = try self.style(voice)
     var joined: [Float] = []
     for piece in Self.split(Array(phonemes), max: Self.maxPhonemes) {
@@ -71,8 +69,15 @@ final class KokoroEngine: VoiceEngine {
     return joined
   }
 
+  func sounds(_ text: String, british: Bool) throws -> [Unicode.Scalar] {
+    try phonemizer(british: british).phonemize(text: Self.spelledOut(text)).0
+      .unicodeScalars.filter { vocabulary[$0] != nil }
+  }
+
   private func speak(_ phonemes: [Unicode.Scalar], style: [Float]) throws -> [Float] {
-    let ids = phonemes.compactMap { vocabulary[$0] }
+    // At a semicolon the model may stop as long as at the end of a sentence. It gets a comma,
+    // and the pause that belongs there comes from `pauses`.
+    let ids = phonemes.compactMap { vocabulary[$0 == ";" ? "," : $0] }
     guard phonemes.contains(where: { $0.properties.isAlphabetic }) else { return VoiceAudio.silence(0.2) }
     let framed: [Int32] = [0] + ids + [0]
     let padding = [Int32](repeating: 0, count: Self.tokenLength - framed.count)
@@ -94,7 +99,7 @@ final class KokoroEngine: VoiceEngine {
   /// The shortest silence, in seconds, that belongs at a mark inside a sentence. The model runs
   /// straight over some of them ("…" above all).
   private static let pauses: [Unicode.Scalar: Double] = [
-    ",": 0.14, ";": 0.28, ":": 0.28, "—": 0.24, "…": 0.4, ".": 0.4, "!": 0.4, "?": 0.4,
+    ",": 0.14, ";": 0.24, ":": 0.28, "—": 0.24, "…": 0.4, ".": 0.4, "!": 0.4, "?": 0.4,
   ]
 
   /// Lengthens the pauses that came out too short. `frames` is how long each sound was planned

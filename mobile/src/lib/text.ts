@@ -5,6 +5,8 @@ export function cleanText(raw: string): string {
     .replace(/\u00AD/g, '') // soft hyphens
     // words split across lines by PDFs: "conver-\nsation" -> "conversation"
     .replace(/([a-z])-\n([a-z])/g, '$1$2')
+    // "Anglo-\nSaxon", "20-\nyear"
+    .replace(/([\p{L}\p{N}][-\u2010\u2011])\n(?=[\p{L}\p{N}])/gu, '$1')
     .replace(/[ \t\u00A0]+/g, ' ')
     .replace(/ ?\n ?/g, '\n');
   return evenGaps(joinLines(text).replace(/ {2,}/g, ' ')).trim();
