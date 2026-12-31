@@ -62,26 +62,30 @@ internal object VoiceHost {
     else Speech(even.samples, even.words.map { spoken.original(it.start, it.end).let { (start, end) -> SpokenWord(start, end, it.from) } })
   }
 
-  /** Both voices stop at ";" and ":" for as long as at the end of a sentence: takes out what is too much. */
+  /**
+   * Both voices stop at ";" and ":" for as long as at the end of a sentence: takes out what is too much.
+   * The times of the words are only roughly right, so it looks for the long silence nearest to each mark.
+   */
   private fun evenPauses(text: String, speech: Speech): Speech {
+    val marks = speech.words.zipWithNext().filter { (word, next) ->
+      next.start > word.start && next.start <= text.length && MIDDLE_MARK.containsMatchIn(text.substring(word.start, next.start))
+    }.map { (_, next) -> next.from }
+    if (marks.isEmpty()) return speech
     val step = SAMPLE_RATE / 100
     val longest = 30 // hundredths of a second
-    val cuts = mutableListOf<IntRange>()
-    for ((word, next) in speech.words.zipWithNext()) {
-      if (next.start <= word.start || next.start > text.length || !MIDDLE_MARK.containsMatchIn(text.substring(word.start, next.start))) continue
-      val last = minOf(((next.from + 0.15f) * 100).toInt(), speech.samples.size / step)
-      var quiet = 0..-1
-      var from = -1
-      for (i in (word.from * 100).toInt().coerceAtLeast(0)..last) {
-        val silent = i < last && (i * step until (i + 1) * step).all { kotlin.math.abs(speech.samples[it]) < 0.02f }
-        if (silent && from < 0) from = i
-        if (!silent && from >= 0) {
-          if (i - from > quiet.count()) quiet = from until i
-          from = -1
-        }
-      }
-      val extra = quiet.count() - longest
-      if (extra > 0) (quiet.first + longest / 2).let { cuts += it * step until (it + extra) * step }
+    val silences = mutableListOf<IntRange>()
+    var from = 0
+    // the silence before the first word and after the last one stay as they are
+    for (i in 0 until speech.samples.size / step) {
+      if ((i * step until (i + 1) * step).all { kotlin.math.abs(speech.samples[it]) < 0.02f }) continue
+      if (from > 0 && i - from > longest) silences += from until i
+      from = i + 1
+    }
+    val cuts = marks.mapNotNull { at ->
+      silences.minByOrNull { kotlin.math.abs(it.last / 100f - at) }?.takeIf { kotlin.math.abs(it.last / 100f - at) < 1f }
+    }.distinct().sortedBy { it.first }.map {
+      val first = it.first + longest / 2
+      first * step until (first + it.count() - longest) * step
     }
     if (cuts.isEmpty()) return speech
     val samples = FloatArray(speech.samples.size - cuts.sumOf { it.count() })

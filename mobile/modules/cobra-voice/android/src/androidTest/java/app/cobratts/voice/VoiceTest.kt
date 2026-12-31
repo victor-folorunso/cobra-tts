@@ -75,7 +75,7 @@ class VoiceTest {
     say("%s %s %s: %.1f s of sound in %.1f s, %d words timed".format(kind, voice, name, seconds, took, speech.words.size))
     if (name.startsWith("semi") || name == "colon") {
       val inside = VoiceAudio.pauses(file).second.filter { it[0] > 0.2 && it[1] < seconds - 0.05 }.map { it[1] - it[0] }
-      say("$kind $name pauses: ${inside.map { "%.2f".format(it) }}")
+      say("$kind $name pauses: ${inside.map { "%.2f".format(it) }}, words at ${speech.words.map { "%.2f".format(it.from) }}")
       assertTrue("$kind $name stops too long: $inside", inside.all { it < 0.5 })
     }
     assertTrue("$kind $voice $name is only $seconds s", seconds > text.length / 40.0)
