@@ -58,9 +58,7 @@ final class KokoroEngine: VoiceEngine {
 
   func speak(_ text: String, voice: String) throws -> [Float] {
     let british = voice.hasPrefix("b")
-    let phonemes = try phonemizer(british: british)
-      .phonemize(text: Self.spelledOut(text)).0
-      .unicodeScalars.filter { vocabulary[$0] != nil }
+    let phonemes = try sounds(text, british: british)
     let style = try self.style(voice)
     var joined: [Float] = []
     for piece in Self.split(Array(phonemes), max: Self.maxPhonemes) {
@@ -69,6 +67,11 @@ final class KokoroEngine: VoiceEngine {
       joined += VoiceAudio.trimmed(audio, lead: joined.isEmpty ? 0.06 : 0.02, tail: piece.atPause ? 0.2 : 0.03)
     }
     return joined
+  }
+
+  func sounds(_ text: String, british: Bool) throws -> [Unicode.Scalar] {
+    try phonemizer(british: british).phonemize(text: Self.spelledOut(text)).0
+      .unicodeScalars.filter { vocabulary[$0] != nil }
   }
 
   private func speak(_ phonemes: [Unicode.Scalar], style: [Float]) throws -> [Float] {

@@ -86,6 +86,17 @@ class VoiceTest {
     "price2" to "It cost 1,250 dollars in 1998, and nobody paid it.",
     "price3" to "It cost 1250 dollars in 1998, and nobody paid it.",
     "price4" to "The prices were ${'$'}15, ${'$'}3.99, ${'$'}900, £2,400 and €12,000 that day.",
+    "joined" to "The well-known author has a three-year-old son and a part-time job.",
+    "joined-said" to "The well known author has a three year old son and a part time job.",
+    "special" to "It was a long\u2011term, high\u2010quality plan.",
+    "oneside" to "He stopped- and then he left -without a word.",
+    "spaced" to "We waited - as always - for the last bus.",
+    "endash" to "He opened the box\u2013it was empty.",
+    "semi1" to "She was tired; however, she kept walking; the road was long.",
+    "semi2" to "We packed bread, milk, and eggs; blankets and pillows; and a small red lamp.",
+    "semi3" to "I came; I saw; I left.",
+    "semi3c" to "I came, I saw, I left.",
+    "cutsemi" to "The rain had been falling since the early morning;",
     "large" to "About 48,300 people lived there, and 1,250 of them left.",
   )
 
