@@ -75,7 +75,35 @@ def wait_playing(seconds):
     fail("nothing is playing")
 
 
+def film(name):
+    """Records the screen until the returned function is called: Google Play asks how Cobra works in the background."""
+    going = subprocess.Popen(["adb", "shell", "screenrecord", "--size", "720x1440", "--bit-rate", "3000000", "--time-limit", "150", f"/sdcard/{name}.mp4"])
+
+    def stop():
+        shell("pkill -INT screenrecord")
+        going.wait(20)
+        time.sleep(2)
+        adb("pull", f"/sdcard/{name}.mp4", f"{OUT}/{name}.mp4")
+
+    return stop
+
+
+def controls():
+    """Brings the reading controls and the tab bar back when they stepped aside."""
+    for _ in range(3):
+        if any(words.startswith("Show controls") for words, _, _ in screen()):
+            wait_for("^Show controls", 5, tap=True)
+            time.sleep(1)
+        else:
+            return
+
+
 phone = u2.connect()
+# the shape Google Play wants for pictures, with a tidy status bar
+shell("wm size 1080x2160")
+shell("settings put global sysui_demo_allowed 1")
+for command in ["enter", "clock -e hhmm 0930", "battery -e level 100 -e plugged false", "notifications -e visible false", "network -e wifi show -e level 4 -e fully true", "network -e mobile hide"]:
+    shell(f"am broadcast -a com.android.systemui.demo -e command {command}")
 shell("logcat -c")
 print(adb("install", "-r", APK).decode())
 shell(f"monkey -p {APP} -c android.intent.category.LAUNCHER 1")
@@ -127,5 +155,78 @@ wait_for("^Everything you want read", 15)
 wait_for("^Paste$", 10, tap=True)
 time.sleep(2)
 picture("7-paste")
+wait_for("^Paste$", 10, tap=True)
+BOOKS = [
+    """Frankenstein by Mary Shelley, Letter 1
+
+You will rejoice to hear that no disaster has accompanied the commencement of an enterprise which you have regarded with such evil forebodings. I arrived here yesterday, and my first task is to assure my dear sister of my welfare and increasing confidence in the success of my undertaking.""",
+    """Pride and Prejudice by Jane Austen
+
+It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife. However little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered the rightful property of some one or other of their daughters.""",
+    """Alice in Wonderland by Lewis Carroll
+
+Alice was beginning to get very tired of sitting by her sister on the bank, and of having nothing to do. Once or twice she had peeped into the book her sister was reading, but it had no pictures or conversations in it.
+
+So she was considering in her own mind, as well as she could, for the hot day made her feel very sleepy, whether the pleasure of making a daisy-chain would be worth the trouble of getting up and picking the daisies, when suddenly a White Rabbit with pink eyes ran close by her.""",
+]
+for i, book in enumerate(BOOKS):
+    wait_for("^Library$", 20, tap=True)
+    wait_for("^Paste$", 15, tap=True)
+    time.sleep(1)
+    phone(className="android.widget.EditText").set_text(book)
+    time.sleep(1)
+    wait_for("^Save and listen$", 10, tap=True)
+    stop = film("play-in-background") if i == 2 else None
+    wait_playing(60)
+    time.sleep(9 if i == 2 else 3)
+    if stop:
+        controls()
+        picture("store-2-reading")
+        shell("input keyevent HOME")
+        time.sleep(8)
+        shell("cmd statusbar expand-notifications")
+        time.sleep(4)
+        if not playing():
+            fail("it stopped in the background")
+        shell("cmd statusbar collapse")
+        shell(f"monkey -p {APP} -c android.intent.category.LAUNCHER 1")
+        time.sleep(3)
+        stop()
+    controls()
+    if playing():
+        wait_for("^Pause$", 5, tap=True)
+        time.sleep(1)
+    controls()
+wait_for("^Library$", 20, tap=True)
+time.sleep(2)
+picture("store-1-library")
+wait_for("^Voices$", 20, tap=True)
+time.sleep(2)
+picture("store-3-voices")
+wait_for("^Settings$", 20, tap=True)
+time.sleep(2)
+picture("store-5-settings")
+wait_for("^Listen$", 20, tap=True)
+time.sleep(2)
+controls()
+stop = film("audiobook-in-background")
+phone.swipe(540, 700, 540, 1300)
+wait_for("^Audiobook$", 15, tap=True)
+wait_for("^Make the audiobook$", 15, tap=True)
+time.sleep(4)
+picture("store-4-audiobook")
+shell("input keyevent HOME")
+time.sleep(6)
+shell(f"monkey -p {APP} -c android.intent.category.LAUNCHER 1")
+wait_for("^Your audiobook is ready", 240)
+picture("8-audiobook-ready")
+stop()
+wait_for("^Save or share$", 10, tap=True)
+time.sleep(4)
+picture("9-share")
+if "chooser" not in shell("dumpsys activity activities | grep -iE 'topResumed|ResumedActivity'").lower():
+    fail("no share sheet opened for the audiobook")
+shell("input keyevent BACK")
+time.sleep(1)
 alive()
 print("APP OK")

@@ -134,6 +134,22 @@ class VoiceTest {
   }
 
   @Test
+  fun dashes() {
+    val said = mapOf(
+      "A well-known, three-year\u2011old dog" to "A well known, three year old dog",
+      "He stopped- and left -without a word" to "He stopped\u2014 and left \u2014without a word",
+      "We waited - as always - for it" to "We waited \u2014 as always \u2014 for it",
+      "The pre- and post-war years" to "The pre  and post war years",
+      "COVID-19 at -5 degrees, pages 5-10" to "COVID 19 at -5 degrees, pages 5-10",
+      "One--two" to "One\u2014 two",
+    )
+    for ((written, wanted) in said) {
+      assertEquals(wanted, Spoken(written).text)
+      assertEquals(written.length, wanted.length)
+    }
+  }
+
+  @Test
   fun thousands() {
     val text = "It cost ${'$'}1,250 in 1998, not £2,000 or 48,300, and ${'$'}1,500.50 is ${'$'}3,000 million."
     val spoken = Spoken(text)

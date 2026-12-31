@@ -123,6 +123,18 @@ jobs:
         with:
           name: cobra-apk-${{ matrix.arch }}
           path: mobile/android/app/build/outputs/apk/release/*.apk
+      # what Google Play takes; it is signed with the upload key elsewhere, so no key is here
+      - if: matrix.arch == 'arm64-v8a'
+        name: Build the file for Google Play
+        run: |
+          cd android
+          ./gradlew bundleRelease --console=plain -PreactNativeArchitectures=arm64-v8a --build-cache -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+          ls -l app/build/outputs/bundle/release
+      - uses: actions/upload-artifact@v4
+        if: matrix.arch == 'arm64-v8a'
+        with:
+          name: cobra-aab
+          path: mobile/android/app/build/outputs/bundle/release/*.aab
       - if: matrix.arch == 'x86_64'
         name: Let the emulator use the processor directly
         run: |

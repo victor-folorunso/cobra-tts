@@ -1,5 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
+import * as Sharing from 'expo-sharing';
 import { Alert, Platform, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -25,6 +26,10 @@ import { usePlayer } from '@/state/player';
 
 /** On Android, and from iOS 26 on, Cobra can finish an audiobook while other apps are open. */
 const RUNS_IN_BACKGROUND = Platform.OS === 'android' || (Platform.OS === 'ios' && parseInt(String(Platform.Version), 10) >= 26);
+
+/** React Native's own share sheet cannot send files on Android. */
+const share = (file: string): Promise<unknown> =>
+  Platform.OS === 'android' ? Sharing.shareAsync(file, { mimeType: 'audio/mp4', dialogTitle: 'Save or share' }) : Share.share({ url: file });
 
 export default function AudiobookScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -79,7 +84,9 @@ export default function AudiobookScreen() {
             <Txt kind="dim">
               Cobra saves the whole document as one sound file. Play it anywhere, or send it to someone.{' '}
               {RUNS_IN_BACKGROUND
-                ? 'You can use other apps while it works, and follow it on your Lock Screen.'
+                ? Platform.OS === 'android'
+                  ? 'You can use other apps while it works.'
+                  : 'You can use other apps while it works, and follow it on your Lock Screen.'
                 : 'Keep Cobra open while it works. If it stops, it carries on from there.'}
             </Txt>
             {voiceReady ? (
@@ -108,7 +115,7 @@ export default function AudiobookScreen() {
             <Txt kind="dim">
               Read by {madeWith.name} · {timeText(Math.max(1, Math.round((book.seconds ?? 0) / 60)))}
             </Txt>
-            <Button label="Save or share" icon="square.and.arrow.up" webIcon="copy" onPress={() => attempt(Share.share({ url: audiobookFile(book) }))} />
+            <Button label="Save or share" icon="square.and.arrow.up" webIcon="copy" onPress={() => attempt(share(audiobookFile(book)))} />
             <Button
               label="Make it again with another voice"
               variant="ghost"
