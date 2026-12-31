@@ -56,11 +56,49 @@ internal object VoiceHost {
     val spoken = if (locale.startsWith("en")) Spoken(text) else null
     val made = engine.synthesize(spoken?.text ?: text, SynthesisOptions(voice, locale))
     if (made.sampleRateHz != SAMPLE_RATE) throw VoiceError("the voice came at ${made.sampleRateHz} Hz")
-    Speech(made.samples, made.wordTimestamps.map {
-      val (start, end) = spoken?.original(it.startChar, it.endChar) ?: (it.startChar to it.endChar)
-      SpokenWord(start, end, it.startSec)
+    val words = made.wordTimestamps.map { SpokenWord(it.startChar, it.endChar, it.startSec) }
+    val even = evenPauses(spoken?.text ?: text, Speech(made.samples, words))
+    if (spoken == null) even
+    else Speech(even.samples, even.words.map { spoken.original(it.start, it.end).let { (start, end) -> SpokenWord(start, end, it.from) } })
+  }
+
+  /** Both voices stop at ";" and ":" for as long as at the end of a sentence: takes out what is too much. */
+  private fun evenPauses(text: String, speech: Speech): Speech {
+    val step = SAMPLE_RATE / 100
+    val longest = 30 // hundredths of a second
+    val cuts = mutableListOf<IntRange>()
+    for ((word, next) in speech.words.zipWithNext()) {
+      if (next.start <= word.start || next.start > text.length || !MIDDLE_MARK.containsMatchIn(text.substring(word.start, next.start))) continue
+      val last = minOf(((next.from + 0.15f) * 100).toInt(), speech.samples.size / step)
+      var quiet = 0..-1
+      var from = -1
+      for (i in (word.from * 100).toInt().coerceAtLeast(0)..last) {
+        val silent = i < last && (i * step until (i + 1) * step).all { kotlin.math.abs(speech.samples[it]) < 0.02f }
+        if (silent && from < 0) from = i
+        if (!silent && from >= 0) {
+          if (i - from > quiet.count()) quiet = from until i
+          from = -1
+        }
+      }
+      val extra = quiet.count() - longest
+      if (extra > 0) (quiet.first + longest / 2).let { cuts += it * step until (it + extra) * step }
+    }
+    if (cuts.isEmpty()) return speech
+    val samples = FloatArray(speech.samples.size - cuts.sumOf { it.count() })
+    var read = 0
+    var write = 0
+    for (cut in cuts + listOf(speech.samples.size until speech.samples.size)) {
+      speech.samples.copyInto(samples, write, read, cut.first)
+      write += cut.first - read
+      read = cut.last + 1
+    }
+    return Speech(samples, speech.words.map { w ->
+      val at = (w.from * SAMPLE_RATE).toInt()
+      SpokenWord(w.start, w.end, w.from - cuts.sumOf { (minOf(at, it.last + 1) - it.first).coerceAtLeast(0) } / SAMPLE_RATE.toFloat())
     })
   }
+
+  private val MIDDLE_MARK = Regex("[;:][\"”’)]*\\s")
 
   fun drop() = lock.withLock {
     engine?.close()

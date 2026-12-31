@@ -83,7 +83,7 @@ function hyphens(text: string, voice: string): string {
   // "I-I don't" and "w-w-what"
   t = t.replace(/\b(I)-(?=I\b)/g, '$1, ').replace(/\b([b-df-hj-np-tv-z])-(?=\1)/gi, '');
   // well-known, COVID-19, 3-year-old. Other languages need theirs: "est-ce", "peut-être".
-  return other ? t : t.replace(/\be-mail/gi, (m) => m.replace('-', '')).replace(/(?<=[\p{L}\p{N}])[-–](?=[\p{L}\p{N}])/gu, ' ');
+  return other ? t : t.replace(/\be-mail/gi, (m) => m.replace('-', '')).replace(/\bre-(?=[aeiou])/gi, 'ree ').replace(/\bco-op/gi, (m) => m.replace('-', '\u2011')).replace(/(?<=[\p{L}\p{N}])[-–](?=[\p{L}\p{N}])/gu, ' ').replace(/\u2011/g, '-');
 }
 
 /** ‘Come here,’ she said: quotation marks, unlike the ones in don't, dogs' and 'tis. */
