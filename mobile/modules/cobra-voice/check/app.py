@@ -102,7 +102,7 @@ phone = u2.connect()
 # the shape Google Play wants for pictures, with a tidy status bar
 shell("wm size 1080x2160")
 shell("settings put global sysui_demo_allowed 1")
-for command in ["enter", "clock -e hhmm 0930", "battery -e level 100 -e plugged false", "notifications -e visible false", "network -e wifi show -e level 4 -e fully true", "network -e mobile hide"]:
+for command in ["enter", "clock -e hhmm 0930", "battery -e level 100 -e plugged false", "notifications -e visible false", "network -e mobile hide"]:
     shell(f"am broadcast -a com.android.systemui.demo -e command {command}")
 shell("logcat -c")
 print(adb("install", "-r", APK).decode())
