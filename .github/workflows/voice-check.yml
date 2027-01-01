@@ -7,6 +7,9 @@ on:
     paths:
       - ".github/workflows/voice-check.yml"
       - "mobile/modules/cobra-voice/check/**"
+      - "mobile/src/lib/voiced.ts"
+      - "mobile/src/lib/symbols.ts"
+      - "mobile/src/lib/numbers.ts"
       - "mobile/modules/cobra-voice/ios/PdfLines.swift"
       - "mobile/modules/cobra-voice/ios/Kokoro/**"
       - "mobile/modules/cobra-voice/ios/KokoroEngine.swift"
