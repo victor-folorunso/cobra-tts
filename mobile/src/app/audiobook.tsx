@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import * as Sharing from 'expo-sharing';
-import { Alert, Platform, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Alert, PermissionsAndroid, Platform, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Backdrop } from '@/components/backdrop';
@@ -31,6 +31,12 @@ const RUNS_IN_BACKGROUND = Platform.OS === 'android' || (Platform.OS === 'ios' &
 const share = (file: string): Promise<unknown> =>
   Platform.OS === 'android' ? Sharing.shareAsync(file, { mimeType: 'audio/mp4', dialogTitle: 'Save or share' }) : Share.share({ url: file });
 
+/** Android 13 and later show the progress outside Cobra only if the person agrees. The audiobook is made either way. */
+async function askToShowProgress() {
+  if (Platform.OS !== 'android' || Number(Platform.Version) < 33) return;
+  await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(() => {});
+}
+
 export default function AudiobookScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { docs, settings, voiceReady } = usePlayer();
@@ -53,7 +59,7 @@ export default function AudiobookScreen() {
     setError(null);
     work.catch((e) => setError(errorText(e)));
   };
-  const make = () => attempt(startAudiobook(doc, model.id, voice.id));
+  const make = () => attempt(askToShowProgress().then(() => startAudiobook(doc, model.id, voice.id)));
 
   function confirm(title: string, message: string, action: string, go: () => void) {
     Alert.alert(title, message, [

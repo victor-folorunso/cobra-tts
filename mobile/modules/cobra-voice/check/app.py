@@ -237,19 +237,62 @@ stop()
 wait_for("^Listen$", 20, tap=True)
 time.sleep(2)
 controls()
-stop = film("audiobook-in-background")
-for _ in range(3):  # all the way up, or the button sits under the clock
-    phone.swipe(540, 600, 540, 1400)
-wait_for("^Audiobook$", 15, tap=True)
-wait_for("^Make the audiobook$", 15, tap=True)
-time.sleep(4)
-picture("store-4-audiobook")
-shell("input keyevent HOME")
-time.sleep(6)
-shell(f"monkey -p {APP} -c android.intent.category.LAUNCHER 1")
+
+
+def make_audiobook():
+    for _ in range(3):  # all the way up, or the button sits under the clock
+        phone.swipe(540, 600, 540, 1400)
+    wait_for("^Audiobook$", 15, tap=True)
+    wait_for("^Make the audiobook$", 15, tap=True)
+    for _ in range(5):  # Android asks once whether Cobra may show its progress
+        if any(words == "Allow" for words, _, _ in screen()):
+            wait_for("^Allow$", 5, tap=True)
+            break
+        time.sleep(1)
+
+
+make_audiobook()
 wait_for("^Your audiobook is ready", 240)
-picture("8-audiobook-ready")
+time.sleep(1)
+picture("store-4-audiobook")
+wait_for("^Close$", 10, tap=True)
+# a longer text, so that the film shows the audiobook still being made outside Cobra
+wait_for("^Library$", 20, tap=True)
+time.sleep(2)
+wait_for("^Paste$", 15, tap=True)
+wait_for("^Save and listen$", 10)
+phone(className="android.widget.EditText").click()
+time.sleep(2)
+phone(className="android.widget.EditText").set_text("Three classics\n\n" + "\n\n".join(BOOKS * 5))
+time.sleep(3)
+wait_for("^Save and listen$", 10, tap=True)
+wait_playing(60)
+controls()
+if playing():
+    wait_for("^Pause$", 5, tap=True)
+    time.sleep(1)
+controls()
+tidy()
+stop = film("audiobook-in-background")
+make_audiobook()
+time.sleep(4)
+if any(words.startswith("Your audiobook is ready") for words, _, _ in screen()):
+    fail("the text is too short to film an audiobook being made in the background")
+shell("input keyevent HOME")
+time.sleep(4)
+shell("cmd statusbar expand-notifications")
+time.sleep(5)
+picture("8b-audiobook-in-background")
+if not any("Making an audiobook" in words for words, _, _ in screen()):
+    fail("the progress of the audiobook is not in the notifications")
+print("background work:", shell(f"dumpsys activity services {APP} | grep -iE 'isForeground|ServiceRecord'")[:600])
+shell("cmd statusbar collapse")
+time.sleep(1)
+shell(f"monkey -p {APP} -c android.intent.category.LAUNCHER 1")
+time.sleep(5)
 stop()
+wait_for("^Your audiobook is ready", 400)
+picture("8-audiobook-ready")
 wait_for("^Save or share$", 10, tap=True)
 time.sleep(4)
 picture("9-share")
