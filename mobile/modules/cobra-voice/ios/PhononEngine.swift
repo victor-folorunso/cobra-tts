@@ -29,6 +29,8 @@ final class PhononEngine: VoiceEngine {
       current = voice
     }
     let marked = Self.marked(text)
+    // a line of stars or dashes has nothing to say
+    guard marked.contains(where: { $0.isLetter || $0.isNumber }) else { return VoiceAudio.silence(0.2) }
     let samples = try Self.wait { try await phonon.synthesize(marked) }
     return VoiceAudio.trimmed(samples, lead: 0.06, tail: 0.25)
   }

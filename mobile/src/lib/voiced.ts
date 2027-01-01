@@ -1,17 +1,21 @@
+import { numbers } from './numbers.ts';
+import { MONTHS, symbols } from './symbols.ts';
+
 /**
  * What the voice is given for a sentence. The page keeps the words as they were written; this
  * only turns marks the voices skip, stumble over or read out into ones they pause for.
  */
 export function voiced(text: string, ends = false, voice = ''): string {
-  let t = hyphens(text, voice)
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .replace(/^\s*[•●▪■◦‣∙·*]\s+(?=[\p{L}\p{N}"“])/u, '')
+  // the mark of a list item goes first, or it would count as a sign
+  const line = text.replace(/^\s*[•●▪■◦‣∙·*+]\s+(?=[\p{L}\p{N}"“])/u, '');
+  let t = hyphens(symbols(line, !/^[efip][fm]_/.test(voice)), voice)
+    .replace(/[•●▪■◦‣∙·*]/g, ' ')
     // "wait..." and ". . ." are one mark
     .replace(/\.(?:\s?\.){2,}/g, '…')
     .replace(/…[.…]+/g, '…')
     // "What?!" is a question, "No!!!" one exclamation
     .replace(/[!?]{2,}/g, (m) => (m.includes('?') ? '?' : '!'))
-    .replace(/\?…|…\?/g, '?')
+    .replace(/…?([!?])…?/g, '$1')
     // dashes used as pauses: "word -- word", "word - word", "word – word", "word—word"
     .replace(/\s*(?:--+|—+|―)\s*|\s+[-–]\s+/g, ' — ');
   t = singleQuotes(t)
@@ -23,13 +27,15 @@ export function voiced(text: string, ends = false, voice = ''): string {
     .replace(/\s*[)\]}]+/g, (m, at: number, all: string) => (/^\s*(?:[.,;:!?…—]|$)/.test(all.slice(at + m.length)) ? '' : /^\s/.test(all.slice(at + m.length)) ? ',' : ' '))
     // a space left out after a mark: "first,second"
     .replace(/([,;!?])(?=\p{L})/gu, '$1 ')
-    .replace(/\s+([,;:.!?…])/g, '$1')
-    .replace(/([,;:.!?…—])\s*,/g, '$1')
+    .replace(/\s+([,;:.!?…])(?!\d)/g, '$1')
+    // but "at 9 a.m., on Friday" keeps its comma
+    .replace(/(?<!\.\p{L})([,;:.!?…—])\s*,/gu, '$1')
     .replace(/[,;:]\s*—/g, ' —')
     .replace(/^[\s,;:—]+/, '')
     .replace(/\s*—\s*(["”’]*)$/, '…$1')
     .replace(/\s+/g, ' ')
     .trim();
+  if (!/^[efip][fm]_/.test(voice)) t = numbers(t, /^b[fm]_/.test(voice));
   // a title or a line without a full stop still comes to an end
   if (ends) t = t.replace(/([\p{L}\p{N}%])(["'”’]*)$/u, '$1.$2').replace(/[,;:](["'”’]*)$/, '.$1');
   return t;
@@ -39,7 +45,6 @@ export function voiced(text: string, ends = false, voice = ''): string {
 const WORDS: Record<string, [to: string, minus: string]> = {
   e: ['a', 'menos'], f: ['à', 'moins'], i: ['a', 'meno'], p: ['a', 'menos'],
 };
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAY_OR_MONTH = /^(?:mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i;
 
 /**
@@ -58,6 +63,8 @@ function hyphens(text: string, voice: string): string {
     .replace(/^\s*[-–—]+(?:\s+|(?=[\p{L}"“‘]))/u, '');
   if (!other) t = t.replace(/(?<![\d-])((?:1\d|20)\d\d)-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?![\d-])/g, (_, y: string, m: string, d: string) => `${MONTHS[+m - 1]} ${+d}, ${y}`);
   t = t
+    // 555-1234, 020-7946-0958: a phone number is read digit by digit
+    .replace(/(?<![\d-])\+?(?:\d{1,4}-)*\d{3,4}-\d{4}(?![\d-])/g, (m) => /^(?:1\d|20)\d\d-\d{4}$/.test(m) ? m : m.replace(/\d(?=\d)/g, '$& ').replace(/-/g, ', '))
     // 10–20, 5-10, 1990-1995, but not the parts of a phone number
     .replace(/(?<![\p{L}\d.,:/-])([$£€]?\d+(?:[.,:]\d+)*%?)(\s?[-–]\s?)([$£€]?\d+(?:[.,:]\d+)*)(?![\d-]|–\d)/gu, (all, a: string, dash: string, b: string) => {
       if (a === b || (a === '9' && b === '11') || (a === '24' && b === '7')) return `${a} ${b}`;
