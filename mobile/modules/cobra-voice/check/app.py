@@ -162,7 +162,9 @@ wait_for("^Everything you want read", 15)
 wait_for("^Paste$", 10, tap=True)
 time.sleep(2)
 picture("7-paste")
-wait_for("^Paste$", 10, tap=True)
+wait_for("^Save and listen$", 5)
+shell("input keyevent BACK")  # puts the keyboard away, the box stays
+time.sleep(2)
 BOOKS = [
     """Frankenstein by Mary Shelley, Letter 1
 
@@ -182,6 +184,8 @@ for i, book in enumerate(BOOKS):
     if not any(w == "Save and listen" for w, _, _ in screen()):
         wait_for("^Paste$", 15, tap=True)
         wait_for("^Save and listen$", 10)
+    phone(className="android.widget.EditText").click()
+    time.sleep(2)
     phone(className="android.widget.EditText").set_text(book)
     time.sleep(2)
     if i == 0:

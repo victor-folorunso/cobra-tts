@@ -74,6 +74,7 @@ export default function Library() {
     Keyboard.dismiss();
     setPasteText('');
     setPasting(false);
+    scroller.current?.scrollTo({ y: 0, animated: false });
     await open(doc, false);
     router.navigate('/listen');
   }
