@@ -285,7 +285,11 @@ time.sleep(5)
 picture("8b-audiobook-in-background")
 if not any("Making an audiobook" in words for words, _, _ in screen()):
     fail("the progress of the audiobook is not in the notifications")
-print("background work:", shell(f"dumpsys activity services {APP} | grep -iE 'isForeground|ServiceRecord'")[:600])
+work = shell(f"dumpsys activity services {APP} | grep -iE 'isForeground|ServiceRecord'")
+print("background work:", work[:1500])
+if not re.search(r"ExportService[^\n]*\n[^\n]*isForeground=true", work):
+    print(shell("logcat -d -s Cobra ActivityManager")[-3000:])
+    fail("Android may stop the audiobook while other apps are open")
 shell("cmd statusbar collapse")
 time.sleep(1)
 shell(f"monkey -p {APP} -c android.intent.category.LAUNCHER 1")

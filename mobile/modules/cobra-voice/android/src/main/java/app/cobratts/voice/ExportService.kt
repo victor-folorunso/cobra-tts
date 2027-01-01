@@ -10,8 +10,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 
 /** Keeps Cobra working on an audiobook while other apps are open, with its progress in a notification. */
@@ -22,7 +22,13 @@ class ExportService : Service() {
     val type = if (Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
     else if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
     else 0
-    runCatching { ServiceCompat.startForeground(this, NOTICE, notice(this), type) }.onFailure { stopSelf() }
+    runCatching {
+      // not ServiceCompat: it drops the media processing type, and Android 15 then refuses to start
+      if (Build.VERSION.SDK_INT >= 29) startForeground(NOTICE, notice(this), type) else startForeground(NOTICE, notice(this))
+    }.onFailure {
+      Log.w("Cobra", "the audiobook only goes on while Cobra is open", it)
+      stopSelf()
+    }
     if (!working) stopSelf() // it was finished before Android got here
     return START_NOT_STICKY
   }
