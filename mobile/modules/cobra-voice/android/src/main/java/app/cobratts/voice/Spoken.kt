@@ -58,6 +58,16 @@ internal class Spoken(written: String) {
 
     /** What the voices leave out or stumble over, as it is said. {1} is the first group. */
     val SIGNS = listOf(
+      Regex("""(?<=\d)\s?km/h\b""") to " kilometers per hour",
+      Regex("""(?<=(?<![\d/])\d{1,2})/(?=\d{1,2}/\d{2,4}\b)""") to ", ",
+      Regex("""(?<=\d/\d{1,2})/(?=\d{2,4}\b)""") to ", ",
+      Regex("""(?<=\d)\s1/2(?![\d/])""") to " and a half",
+      Regex("""(?<![\d/])1/2(?![\d/])""") to "a half",
+      Regex("""(?<![\d/])1/4(?![\d/])""") to "a quarter",
+      Regex("""(?<![\d/])3/4(?![\d/])""") to "three quarters",
+      Regex("""(?<![\d/])(\d{1,2})/(?=\d{1,2}(?![\d/]))""") to "{1} out of ",
+      Regex("""(?<![\p{L}\d])[*_~]{1,3}(?=\p{L})|(?<=[\p{L}.,!?])[*_~]{1,3}(?![\p{L}\d])""") to "",
+      Regex("""\s?[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{FE0F}\x{200D}]+""") to "",
       Regex("""\[\d{1,3}]|(?<=\p{L}{3}|[.,;:!?"”’])[¹²³⁴-⁹⁰]+""") to "",
       Regex("""https?://(?:www\.)?|\bwww\.(?=\p{L})""") to "",
       Regex("""(?<=[\w])@(?=\w)""") to " at ",
@@ -103,7 +113,7 @@ internal class Spoken(written: String) {
       Regex("""©\s?""") to "copyright ",
       Regex("""(?<=\d)/(?=(?:second|minute|hour|day|night|week|month|year|person|kg)\b)""") to " per ",
       Regex("""\b(s?he|his|him|hers?)/(?=(?:s?he|his|him|hers?)\b)""") to "{1} or ",
-      Regex("""(?<=\p{L})/(?=\p{L}{3})""") to " ",
+      Regex("""(?<=\p{L}{2})/(?=\p{L}{2})""") to " ",
       Regex("""(?<![\d:])(\d{1,3}):(?=\d(?![\d:]))""") to "{1} to ",
       Regex("""\s?[→|]\s?""") to ", ",
       Regex("""(?<=\p{Ll}{2})\.(?=\p{Lu}\p{Ll})""") to ". ",

@@ -183,6 +183,10 @@ class VoiceTest {
   @Test
   fun signs() {
     val said = mapOf(
+      "Bring tea and/or milk at 120 km/h." to "Bring tea and or milk at 120 kilometers per hour.",
+      "On 12/31/2026 she got 7/10 and 1/2 a cup." to "On 12, 31, 2026 she got 7 out of 10 and a half a cup.",
+      "This is **very** _big_ 🎉 news." to "This is very big news.",
+      "Add 2 1/2 cups" to "Add 2 and a half cups",
       "It takes ~50 people, >10 cars and ≥3 days." to "It takes about 50 people, more than 10 cars and at least 3 days.",
       "She is #1 in the #music world." to "She is number 1 in the hashtag music world.",
       "Wait 2½ hours, add ½ cup." to "Wait 2 and a half hours, add a half cup.",
