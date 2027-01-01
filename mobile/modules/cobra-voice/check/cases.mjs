@@ -78,6 +78,11 @@ const lines = [
   ['mark-rhetoric', 'Really?! You did that‽ No way…!'],
   ['mark-quotestop', 'He shouted “Go!”. She ran.'],
   ['mark-only', '* * *'],
+  ['mark-money', 'It cost $3.99, then £2,400, then $1.5 million.'],
+  ['mark-years', 'Born in 1905, she moved in 1998 and again in 2026.'],
+  ['mark-phone', 'Call 555-1234 on December 31, 2026.'],
+  ['mark-letters', 'COVID-19 and H2O came up in the 1st talk of the 1980s.'],
+  ['mark-percent', 'About 12.5% of 48,300 people said yes.'],
 ];
 const out = process.argv[2];
 fs.writeFileSync(`${out}/cases.json`, JSON.stringify(lines.map(([id, text, ends]) => ({ id, raw: text, voiced: voiced(text, !!ends) }))));

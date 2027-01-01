@@ -156,6 +156,8 @@ final class KokoroEngine: VoiceEngine {
     (#"\bProf\."#, "Professor"), (#"\bSt\.(?=\s+\p{Lu})"#, "Saint"), (#"\bJr\."#, "Junior"),
     (#"\bSr\."#, "Senior"), (#"\bvs\."#, "versus"), (#"\be\.g\."#, "for example"),
     (#"\bi\.e\."#, "that is"), (#"\bNo\.(?=\s*\d)"#, "number"), (#"\bFig\.(?=\s*\d)"#, "figure"),
+    // the letter, not the little word: "Q and A", "vitamin A"
+    (#"(?<=\band |\b[Vv]itamin |\b[Pp]lan |\b[Gg]rade |\b[Tt]ype |\b[Tt]eam |\b[Gg]roup |\b[Aa]ppendix |\b[Oo]ption )A\b(?![.'’]\p{L})"#, "eh"),
   ]
   private static let abbreviations: [(pattern: NSRegularExpression, words: String)] = shortForms.map {
     (pattern: try! NSRegularExpression(pattern: $0.0), words: $0.1)

@@ -40,6 +40,7 @@ export function symbols(text: string, english: boolean): string {
     .replace(/([,;:])\s*([.!?])(?=\s|$)/g, '$2');
 }
 
+export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS: Record<string, string> = {
   mon: 'Monday', tue: 'Tuesday', tues: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', thur: 'Thursday', thurs: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday',
   jan: 'January', feb: 'February', mar: 'March', apr: 'April', may: 'May', jun: 'June', jul: 'July', aug: 'August', sep: 'September', sept: 'September', oct: 'October', nov: 'November', dec: 'December',
@@ -54,7 +55,7 @@ const PER: Record<string, string> = { h: 'hour', hr: 'hour', s: 'second', min: '
 
 /** Signs that English says as words. */
 function spoken(text: string): string {
-  const address = (a: string) => a.replace(/^https?:\/\/|^www\.|\/$/gi, '').replace(/[?#].*$/, '').replace(/\./g, ' dot ').replace(/\//g, ' slash ').replace(/@/g, ' at ').replace(/[-_]/g, ' ').replace(/\s+/g, ' ');
+  const address = (a: string) => a.replace(/^(?:https?:\/\/)?(?:www\.)?|\/$/gi, '').replace(/[?#].*$/, '').replace(/\./g, ' dot ').replace(/\//g, ' slash ').replace(/@/g, ' at ').replace(/[-_]/g, ' ').replace(/\s+/g, ' ');
   return (
     text
       // the address without the mark that ends the sentence
@@ -73,6 +74,9 @@ function spoken(text: string): string {
       .replace(/\b24\/7\b/g, '24 7')
       .replace(/\bw\/o\b/gi, 'without')
       .replace(/\bw\/(?=\s|\p{L})\s?/giu, 'with ')
+      // 12/31/2026 and 31/12/2026, when only one of them can be the month
+      .replace(/(?<![\d/])(\d{1,2})\/(\d{1,2})\/((?:1\d|20)\d\d)(?![\d/])/g, (all, a: string, b: string, y: string) =>
+        +a <= 12 && +a > 0 && +b > 12 && +b < 32 ? `${MONTHS[+a - 1]} ${+b}, ${y}` : +b <= 12 && +b > 0 && +a > 12 && +a < 32 ? `${+a} ${MONTHS[+b - 1]} ${y}` : all)
       // km/h, $5/month, 12/31/2026, 7/10, and/or
       .replace(/\b(km|m|cm|mm|ft|mi|in)\/(h|hr|s|min)\b/g, (_, u: string, p: string) => `${UNITS[u]} per ${PER[p]}`)
       .replace(/(?<=\d\s?\p{L}{0,3})\/(h|hr|s|min|kg|l|mo|yr|wk|second|minute|hour|day|night|week|month|year|person|kilo)\b/giu, (_, p: string) => ` per ${PER[p.toLowerCase()] ?? p}`)
@@ -106,6 +110,8 @@ function spoken(text: string): string {
       .replace(/(?<!-)\s?>\s?(?=[\d$£€])/g, ' more than ')
       .replace(/(?<=[\p{L}\d)])\s?=\s?(?=[\p{L}\d(-])/gu, ' equals ')
       .replace(/[=<>]+(?!\s?\d)(?<![-=]>)/g, ' ')
+      // AT&T would be read as the word "at"
+      .replace(/\b([A-Z]{2,3})&(?=[A-Z]\b)/g, (_, a: string) => `${[...a].join('.')}. and `)
       .replace(/\s*&\s*/g, ' and ')
       .replace(/(?<=^|\s)@(?=\w)/g, 'at ')
       .replace(/§+\s?/g, 'section ')
