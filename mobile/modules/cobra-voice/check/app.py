@@ -125,9 +125,16 @@ print("reading")
 wait_for("^Show controls", 30)
 picture("4b-reading-hidden")
 shell("input keyevent HOME")
-time.sleep(15)
+# the slow emulator may pause between two sentences, so look all the time instead of once
+looks = []
+for _ in range(25):
+    time.sleep(1)
+    looks.append(playing())
 alive()
-if not playing():
+print("minimized:", "".join("p" if look else "-" for look in looks))
+if not any(looks[-10:]):
+    print(shell("dumpsys media_session")[:3000])
+    print(shell(f"logcat -d --pid=$(pidof {APP})")[-6000:])
     fail("it stopped when Cobra was minimized")
 print("still reading while minimized")
 print("engines:", shell("cmd package query-services -a android.intent.action.TTS_SERVICE --brief")[-400:])
@@ -176,7 +183,9 @@ for i, book in enumerate(BOOKS):
         wait_for("^Paste$", 15, tap=True)
         wait_for("^Save and listen$", 10)
     phone(className="android.widget.EditText").set_text(book)
-    time.sleep(1)
+    time.sleep(2)
+    if i == 0:
+        picture("7b-paste-with-keyboard")
     wait_for("^Save and listen$", 10, tap=True)
     stop = film("play-in-background") if i == 2 else None
     wait_playing(60)

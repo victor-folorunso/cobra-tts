@@ -1,7 +1,8 @@
 import * as Haptics from 'expo-haptics';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import {
+  Keyboard,
   Platform,
   Pressable,
   ScrollView,
@@ -10,6 +11,7 @@ import {
   View,
   type StyleProp,
   type TextProps,
+  type ScrollViewInstance,
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -77,6 +79,20 @@ function fallbackGlyph(name?: string) {
   return (name && map[name]) || '•';
 }
 
+/** How much of the screen the keyboard covers: neither phone moves the page out of its way by itself. */
+export function useKeyboardHeight() {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', (e) => setHeight(e.endCoordinates.height));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setHeight(0));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  return height;
+}
+
 /** A screen: backdrop, safe area, scrollable, centred content column. */
 export function Screen({
   title,
@@ -84,14 +100,17 @@ export function Screen({
   right,
   children,
   scroll = true,
+  scroller,
 }: {
   title: string;
   subtitle?: string;
   right?: ReactNode;
   children: ReactNode;
   scroll?: boolean;
+  scroller?: RefObject<ScrollViewInstance | null>;
 }) {
   const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight();
   const header = (
     <View style={styles.header}>
       <View style={{ flex: 1 }}>
@@ -101,12 +120,17 @@ export function Screen({
       {right}
     </View>
   );
-  const pad = { paddingTop: insets.top + Space.l, paddingBottom: BottomInset + insets.bottom };
+  const pad = { paddingTop: insets.top + Space.l, paddingBottom: BottomInset + insets.bottom + keyboard };
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Backdrop />
       {scroll ? (
-        <ScrollView contentContainerStyle={[styles.column, pad]} contentInsetAdjustmentBehavior="never">
+        <ScrollView
+          ref={scroller}
+          contentContainerStyle={[styles.column, pad]}
+          contentInsetAdjustmentBehavior="never"
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag">
           {header}
           {children}
         </ScrollView>
