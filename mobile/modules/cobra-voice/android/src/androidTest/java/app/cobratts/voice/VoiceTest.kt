@@ -181,6 +181,30 @@ class VoiceTest {
   }
 
   @Test
+  fun signs() {
+    val said = mapOf(
+      "It takes ~50 people, >10 cars and ≥3 days." to "It takes about 50 people, more than 10 cars and at least 3 days.",
+      "She is #1 in the #music world." to "She is number 1 in the hashtag music world.",
+      "Wait 2½ hours, add ½ cup." to "Wait 2 and a half hours, add a half cup.",
+      "It is 50 m² at 20°C, or 68 °F." to "It is 50 square meters at 20 degrees Celsius, or 68 degrees Fahrenheit.",
+      "We know 3 × 4 = 12." to "We know 3 times 4 equals 12.",
+      "AT&T paid for R&D." to "A.T. and T paid for R and D.",
+      "Write to anna@example.com or see https://www.example.com/help." to "Write to anna at example dot com or see example dot com slash help.",
+      "The king died.[3] It was the end.Then it began:slowly." to "The king died. It was the end. Then it began: slowly.",
+      "Ask him/her at 10:30, 3:1, ${'$'}5/month." to "Ask him or her at 10:30, 3 to 1, ${'$'}5 per month.",
+      "See §5, ©2026. He is 5'10\" tall." to "See section 5, copyright 2026. He is 5 foot 10 tall.",
+      "It cost ${'$'}1,250 & more." to "It cost 1 thousand 250 dollars and more.",
+    )
+    for ((written, wanted) in said) assertEquals(wanted, Spoken(written).text)
+    // a word after the changes still points at its place in the text of the other app
+    val text = "About ~50 people & 2½ dogs came"
+    val spoken = Spoken(text)
+    val at = spoken.text.indexOf("dogs")
+    val (from, to) = spoken.original(at, at + 4)
+    assertEquals("dogs", text.substring(from, to))
+  }
+
+  @Test
   fun thousands() {
     val text = "It cost ${'$'}1,250 in 1998, not £2,000 or 48,300, and ${'$'}1,500.50 is ${'$'}3,000 million."
     val spoken = Spoken(text)
