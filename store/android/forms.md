@@ -22,5 +22,5 @@
 
 ## Store settings
 - Category: Books & Reference
-- Tags: pick the closest to text to speech, ebook reader, audiobooks
+- Tags: Audiobook, E-reader, Books & reference (Google has no text-to-speech tag)
 - Email: victorfolorunsoofficial@gmail.com. Website: https://victor-folorunso.github.io/apps/
