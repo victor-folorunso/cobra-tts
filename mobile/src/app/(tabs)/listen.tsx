@@ -11,6 +11,7 @@ import { BookPages, pagesAvailable, type PageInfo } from '@/components/book-page
 import { Glass } from '@/components/glass';
 import { PdfPages } from '@/components/pdf-pages';
 import { ReaderControls } from '@/components/reader-controls';
+import { StatusFade } from '@/components/status-fade';
 import { Button, Icon, tap, Txt } from '@/components/ui';
 import { voiceStatusText } from '@/components/voice-status';
 import { BottomInset, C, Font, MaxWidth, Radius, Space } from '@/constants/theme';
@@ -191,6 +192,7 @@ export default function Listen() {
           )}
         </View>
       )}
+      {scrolling && !hidden ? <StatusFade /> : null}
 
       {!scrolling && (!hidden || problem) ? (
         <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} pointerEvents="box-none" style={[styles.top, { paddingTop: insets.top + Space.s }]}>

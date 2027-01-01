@@ -102,8 +102,14 @@ phone = u2.connect()
 # the shape Google Play wants for pictures, with a tidy status bar
 shell("wm size 1080x2160")
 shell("settings put global sysui_demo_allowed 1")
-for command in ["enter", "clock -e hhmm 0930", "battery -e level 100 -e plugged false", "notifications -e visible false", "network -e mobile hide"]:
-    shell(f"am broadcast -a com.android.systemui.demo -e command {command}")
+
+
+def tidy():
+    for command in ["enter", "clock -e hhmm 0930", "battery -e level 100 -e plugged false", "notifications -e visible false", "network -e mobile hide"]:
+        shell(f"am broadcast -a com.android.systemui.demo -e command {command}")
+
+
+tidy()
 shell("logcat -c")
 print(adb("install", "-r", APK).decode())
 shell(f"monkey -p {APP} -c android.intent.category.LAUNCHER 1")
@@ -191,6 +197,8 @@ for i, book in enumerate(BOOKS):
     if i == 0:
         picture("7b-paste-with-keyboard")
     wait_for("^Save and listen$", 10, tap=True)
+    if i == 2:
+        tidy()
     stop = film("play-in-background") if i == 2 else None
     wait_playing(60)
     time.sleep(9 if i == 2 else 3)
@@ -212,6 +220,8 @@ for i, book in enumerate(BOOKS):
         wait_for("^Pause$", 5, tap=True)
         time.sleep(1)
     controls()
+tidy()  # Android drops the tidy status bar along the way
+stop = film("tour")
 wait_for("^Library$", 20, tap=True)
 time.sleep(2)
 picture("store-1-library")
@@ -221,11 +231,15 @@ picture("store-3-voices")
 wait_for("^Settings$", 20, tap=True)
 time.sleep(2)
 picture("store-5-settings")
+phone.swipe(540, 1500, 540, 700, steps=40)
+time.sleep(2)
+stop()
 wait_for("^Listen$", 20, tap=True)
 time.sleep(2)
 controls()
 stop = film("audiobook-in-background")
-phone.swipe(540, 700, 540, 1300)
+for _ in range(3):  # all the way up, or the button sits under the clock
+    phone.swipe(540, 600, 540, 1400)
 wait_for("^Audiobook$", 15, tap=True)
 wait_for("^Make the audiobook$", 15, tap=True)
 time.sleep(4)

@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Backdrop } from '@/components/backdrop';
+import { StatusFade } from '@/components/status-fade';
 import { BottomInset, C, Font, MaxWidth, Radius, Space } from '@/constants/theme';
 
 export function tap() {
@@ -140,6 +141,7 @@ export function Screen({
           {children}
         </View>
       )}
+      {scroll ? <StatusFade /> : null}
     </View>
   );
 }
