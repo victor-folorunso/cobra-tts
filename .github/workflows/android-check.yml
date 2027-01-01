@@ -56,6 +56,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/cobra/kokoro" "$RUNNER_TEMP/cobra/phonon"
           cp -r modules/cobra-voice/check/pdfs "$RUNNER_TEMP/cobra/pdfs"
+          node modules/cobra-voice/check/cases.mjs "$RUNNER_TEMP/cobra"
           cd "$RUNNER_TEMP/cobra"
           curl -fsSL --retry 5 -o kokoro/kokoro_int8_fp16.litertlm "$HUB/Kokoro-82M/resolve/8129e71b215716f408fc459ffc4b39cb98c9b8e0/kokoro_int8_fp16.litertlm" &
           curl -fsSL --retry 5 -o phonon/phonon_int8.litertlm "$HUB/phonon-31m-en/resolve/ee374c33f0f6f8ed1d9f761e21cdb97df6accfe8/phonon_int8.litertlm"

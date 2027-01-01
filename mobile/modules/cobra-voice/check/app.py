@@ -171,8 +171,10 @@ So she was considering in her own mind, as well as she could, for the hot day ma
 ]
 for i, book in enumerate(BOOKS):
     wait_for("^Library$", 20, tap=True)
-    wait_for("^Paste$", 15, tap=True)
-    time.sleep(1)
+    time.sleep(2)
+    if not any(w == "Save and listen" for w, _, _ in screen()):
+        wait_for("^Paste$", 15, tap=True)
+        wait_for("^Save and listen$", 10)
     phone(className="android.widget.EditText").set_text(book)
     time.sleep(1)
     wait_for("^Save and listen$", 10, tap=True)

@@ -52,6 +52,8 @@ internal object VoiceHost {
 
   fun speak(context: Context, folder: File, voice: String, text: String): Speech = lock.withLock {
     val engine = ready(context, folder)
+    // a line of stars or dashes has nothing to say
+    if (text.none { it.isLetterOrDigit() }) return Speech(FloatArray(SAMPLE_RATE / 5), emptyList())
     val locale = locales[voice] ?: throw VoiceError("there is no voice called $voice")
     val spoken = if (locale.startsWith("en")) Spoken(text) else null
     val made = engine.synthesize(spoken?.text ?: text, SynthesisOptions(voice, locale))
@@ -63,29 +65,21 @@ internal object VoiceHost {
   }
 
   /**
-   * Both voices stop at ";" and ":" for as long as at the end of a sentence: takes out what is too much.
-   * The times of the words are only roughly right, so it looks for the long silence nearest to each mark.
+   * Both voices stop at ";" and ":" for as long as at the end of a sentence: takes out what is too
+   * much. It goes by the silence alone, since the times of the words can be a second off there.
    */
   private fun evenPauses(text: String, speech: Speech): Speech {
-    val marks = speech.words.zipWithNext().filter { (word, next) ->
-      next.start > word.start && next.start <= text.length && MIDDLE_MARK.containsMatchIn(text.substring(word.start, next.start))
-    }.map { (_, next) -> next.from }
-    if (marks.isEmpty()) return speech
+    val inside = text.trim().dropLastWhile { !it.isLetterOrDigit() }
     val step = SAMPLE_RATE / 100
-    val longest = 30 // hundredths of a second
-    val silences = mutableListOf<IntRange>()
+    // in hundredths of a second; "Wait. Who is there?" may take longer
+    val longest = if (STOP.containsMatchIn(inside)) 50 else 30
+    val cuts = mutableListOf<IntRange>()
     var from = 0
     // the silence before the first word and after the last one stay as they are
     for (i in 0 until speech.samples.size / step) {
       if ((i * step until (i + 1) * step).all { kotlin.math.abs(speech.samples[it]) < 0.02f }) continue
-      if (from > 0 && i - from > longest) silences += from until i
+      if (from > 0 && i - from > longest) cuts += (from + longest / 2) * step until (i - longest / 2) * step
       from = i + 1
-    }
-    val cuts = marks.mapNotNull { at ->
-      silences.minByOrNull { kotlin.math.abs(it.last / 100f - at) }?.takeIf { kotlin.math.abs(it.last / 100f - at) < 1f }
-    }.distinct().sortedBy { it.first }.map {
-      val first = it.first + longest / 2
-      first * step until (first + it.count() - longest) * step
     }
     if (cuts.isEmpty()) return speech
     val samples = FloatArray(speech.samples.size - cuts.sumOf { it.count() })
@@ -102,7 +96,7 @@ internal object VoiceHost {
     })
   }
 
-  private val MIDDLE_MARK = Regex("[;:][\"”’)]*\\s")
+  private val STOP = Regex("[.!?…—][\"”’)]*\\s")
 
   fun drop() = lock.withLock {
     engine?.close()

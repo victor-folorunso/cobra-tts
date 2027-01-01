@@ -128,6 +128,31 @@ class VoiceTest {
     speak("phonon", "lukas", "long", lines.getValue("long"))
   }
 
+  /** Every mark and sign, as other apps hand them over (raw) and as Cobra's own reader does (voiced). */
+  private fun marks(kind: String, voice: String) {
+    VoiceHost.load(context, model(kind))
+    val cases = org.json.JSONArray(File(given, "cases.json").readText())
+    for (i in 0 until cases.length()) {
+      val case = cases.getJSONObject(i)
+      val id = case.getString("id")
+      if (!id.startsWith("sign-") && !id.startsWith("mark-")) continue
+      for (way in listOf("raw", "voiced")) {
+        val speech = VoiceHost.speak(context, model(kind), voice, case.getString(way))
+        val file = File(out, "$kind-$id-$way.wav")
+        VoiceAudio.writeWav(speech.samples, 0.3, file)
+        val (seconds, pauses) = VoiceAudio.pauses(file)
+        say("$kind $id $way %.2f s pauses [%s]".format(seconds, pauses.joinToString(" ") { "%.2f-%.2f".format(it[0], it[1]) }))
+        if (way == "voiced") assertTrue("$kind $id stops too long: $pauses", pauses.all { it[0] < 0.1 || it[1] > seconds - 0.05 || it[1] - it[0] < 0.7 })
+      }
+    }
+  }
+
+  @Test
+  fun marksClear() = marks("kokoro", "af_heart")
+
+  @Test
+  fun marksQuick() = marks("phonon", "freya")
+
   @Test
   fun audiobook() {
     val wavs = listOf("comma", "long").map { speak("phonon", "claire", "book-$it", lines.getValue(it)) }

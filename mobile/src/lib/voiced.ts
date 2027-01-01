@@ -1,17 +1,20 @@
+import { symbols } from './symbols.ts';
+
 /**
  * What the voice is given for a sentence. The page keeps the words as they were written; this
  * only turns marks the voices skip, stumble over or read out into ones they pause for.
  */
 export function voiced(text: string, ends = false, voice = ''): string {
-  let t = hyphens(text, voice)
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .replace(/^\s*[•●▪■◦‣∙·*]\s+(?=[\p{L}\p{N}"“])/u, '')
+  // the mark of a list item goes first, or it would count as a sign
+  const line = text.replace(/^\s*[•●▪■◦‣∙·*+]\s+(?=[\p{L}\p{N}"“])/u, '');
+  let t = hyphens(symbols(line, !/^[efip][fm]_/.test(voice)), voice)
+    .replace(/[•●▪■◦‣∙·*]/g, ' ')
     // "wait..." and ". . ." are one mark
     .replace(/\.(?:\s?\.){2,}/g, '…')
     .replace(/…[.…]+/g, '…')
     // "What?!" is a question, "No!!!" one exclamation
     .replace(/[!?]{2,}/g, (m) => (m.includes('?') ? '?' : '!'))
-    .replace(/\?…|…\?/g, '?')
+    .replace(/…?([!?])…?/g, '$1')
     // dashes used as pauses: "word -- word", "word - word", "word – word", "word—word"
     .replace(/\s*(?:--+|—+|―)\s*|\s+[-–]\s+/g, ' — ');
   t = singleQuotes(t)
