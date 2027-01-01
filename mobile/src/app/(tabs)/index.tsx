@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Keyboard, Platform, Pressable, StyleSheet, TextInput, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Glass } from '@/components/glass';
-import { Button, Icon, Screen, tap, Txt } from '@/components/ui';
+import { Button, Icon, Screen, tap, Txt, useKeyboardHeight } from '@/components/ui';
 import { C, Radius, Space } from '@/constants/theme';
 import { useAudiobooks } from '@/lib/audiobook';
 import { pickAndImport } from '@/lib/importers';
@@ -11,6 +12,9 @@ import { currentDownload, subscribeDownload, type DownloadState } from '@/lib/mo
 import type { Doc } from '@/lib/library';
 import { estimateMinutes } from '@/lib/text';
 import { usePlayer } from '@/state/player';
+
+/** The height of the paste box without its text: the button, the edges and some air. */
+const BOX_REST = 130;
 
 function notify(title: string, message: string) {
   if (Platform.OS === 'web') window.alert(`${title}\n\n${message}`);
@@ -24,6 +28,18 @@ export default function Library() {
   useEffect(() => subscribeDownload(setDl), []);
   const [pasting, setPasting] = useState(false);
   const [pasteText, setPasteText] = useState('');
+  // the paste box and its button move up to stay above the keyboard
+  const scroller = useRef<ScrollViewInstance>(null);
+  const boxTop = useRef(0);
+  const keyboard = useKeyboardHeight();
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const inputMax = keyboard ? Math.max(90, height - keyboard - insets.top - BOX_REST) : 320;
+  useEffect(() => {
+    if (!pasting || !keyboard) return;
+    const t = setTimeout(() => scroller.current?.scrollTo({ y: Math.max(0, boxTop.current - insets.top - Space.s) }), 60);
+    return () => clearTimeout(t);
+  }, [pasting, keyboard, insets.top]);
   const [busy, setBusy] = useState(false);
 
   async function importFile() {
@@ -46,6 +62,7 @@ export default function Library() {
     if (!text) return;
     const title = text.split(/\s+/).slice(0, 6).join(' ');
     const doc = await addDoc(title, 'pasted', text);
+    Keyboard.dismiss();
     setPasteText('');
     setPasting(false);
     await open(doc, false);
@@ -65,7 +82,7 @@ export default function Library() {
   }
 
   return (
-    <Screen title="Library" subtitle="Everything you want read to you.">
+    <Screen title="Library" subtitle="Everything you want read to you." scroller={scroller}>
       {voiceChecked && !voiceReady ? (
         <Pressable onPress={() => router.push('/setup')}>
           <Glass style={styles.voiceBanner} tint="rgba(61,242,176,0.12)">
@@ -97,18 +114,20 @@ export default function Library() {
       </Glass>
 
       {pasting ? (
-        <Glass style={{ padding: Space.l, gap: Space.m }}>
-          <TextInput
-            value={pasteText}
-            onChangeText={setPasteText}
-            placeholder="Paste or type text to listen to…"
-            placeholderTextColor={C.textFaint}
-            multiline
-            autoFocus
-            style={styles.input}
-          />
-          <Button label="Save and listen" icon="play.fill" webIcon="play" onPress={savePaste} />
-        </Glass>
+        <View onLayout={(e) => (boxTop.current = e.nativeEvent.layout.y)}>
+          <Glass style={{ padding: Space.l, gap: Space.m }}>
+            <TextInput
+              value={pasteText}
+              onChangeText={setPasteText}
+              placeholder="Paste or type text to listen to…"
+              placeholderTextColor={C.textFaint}
+              multiline
+              autoFocus
+              style={[styles.input, { maxHeight: inputMax, minHeight: Math.min(140, inputMax) }]}
+            />
+            <Button label="Save and listen" icon="play.fill" webIcon="play" onPress={savePaste} />
+          </Glass>
+        </View>
       ) : null}
 
       <Txt kind="label">Your documents</Txt>
@@ -178,7 +197,7 @@ const styles = StyleSheet.create({
   voiceBanner: { flexDirection: 'row', alignItems: 'center', gap: Space.m, padding: Space.l },
   hero: { padding: Space.xl, gap: Space.s },
   heroButtons: { flexDirection: 'row', gap: Space.s, marginTop: Space.m },
-  input: { color: C.text, minHeight: 140, fontSize: 16, textAlignVertical: 'top' },
+  input: { color: C.text, fontSize: 16, textAlignVertical: 'top' },
   card: { flexDirection: 'row', alignItems: 'center', gap: Space.m, padding: Space.m, borderRadius: Radius.m },
   badge: { width: 44, height: 44, borderRadius: 13, backgroundColor: 'rgba(61,242,176,0.12)', alignItems: 'center', justifyContent: 'center' },
 });

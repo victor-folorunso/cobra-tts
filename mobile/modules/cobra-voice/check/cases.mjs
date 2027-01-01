@@ -78,6 +78,7 @@ const lines = [
   ['mark-rhetoric', 'Really?! You did that‽ No way…!'],
   ['mark-quotestop', 'He shouted “Go!”. She ran.'],
   ['mark-only', '* * *'],
+  ['mark-short', 'Bring fruit, e.g. apples, pears, etc. It is red vs. blue, i.e. a tie.'],
   ['mark-money', 'It cost $3.99, then £2,400, then $1.5 million.'],
   ['mark-years', 'Born in 1905, she moved in 1998 and again in 2026.'],
   ['mark-phone', 'Call 555-1234 on December 31, 2026.'],

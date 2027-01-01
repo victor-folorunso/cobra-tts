@@ -63,6 +63,14 @@ function spoken(text: string): string {
       .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, address)
       .replace(/(?<![\w.@/])[a-z][\w-]*(?:\.[a-z][\w-]*)*\.(?:com|org|net|io|app|dev|edu|gov|co\.uk)(?:\/[\w/-]*)?(?![\w@])/gi, address)
       .replace(/(?<=\w)\.(?=(?:pdf|txt|docx?|pptx?|xlsx?|epub|html?|js|ts|py|csv|jpe?g|png|gif|mp[34]|zip|exe)\b)/gi, ' dot ')
+      // the short forms that one of the voices spells out
+      .replace(/\be\.\s?g\.(?!\p{L})/giu, 'for example')
+      .replace(/\bi\.\s?e\.(?!\p{L})/giu, 'that is')
+      .replace(/\bvs\.?(?=\s)/gi, 'versus')
+      .replace(/\bapprox\.(?=\s)/gi, 'approximately')
+      .replace(/\bProf\.(?=\s)/g, 'Professor')
+      .replace(/\betc\.?(?=[,;:])/g, 'et cetera')
+      .replace(/\betc\.?(?=(["'”’)]*)(?:\s+(.)|$))/gu, (_, _q: string, next?: string) => (next && next === next.toLowerCase() ? 'et cetera' : 'et cetera.'))
       // Mon–Fri, Jan-Mar
       .replace(new RegExp(`\\b(${NAMES})\\.?\\s?[-–—/]\\s?(${NAMES})\\b\\.?(?=\\s*(.?))`, 'gi'), (_, a: string, b: string, next: string) =>
         `${DAYS[a.toLowerCase()]} to ${DAYS[b.toLowerCase()]}${next ? '' : '.'}`)
